@@ -1345,12 +1345,16 @@ const DEFAULT_SECTION_BY_TYPE: Record<ChartType, DashboardSection> = {
 };
 
 /**
- * Updates widget order, span sizes, hidden flags, or removals on a custom dashboard.
+ * Updates widget order, span sizes, hidden flags, section order, or section titles on a custom dashboard.
  */
 export async function updateCustomDashboardWidgetsAction(
   connectionId: string,
   dashboardId: string,
-  widgets: DashboardWidgetSpec[]
+  widgets: DashboardWidgetSpec[],
+  options?: {
+    sectionOrder?: DashboardSection[];
+    sectionTitles?: Record<string, string>;
+  }
 ): Promise<{ success: boolean; dashboard?: SavedDashboardDTO; error?: string }> {
   try {
     await ensureRbacSchema();
@@ -1384,6 +1388,8 @@ export async function updateCustomDashboardWidgetsAction(
     const nextSpec = {
       ...parsedSpec,
       widgets: parsedWidgets,
+      ...(options?.sectionOrder !== undefined ? { sectionOrder: options.sectionOrder } : {}),
+      ...(options?.sectionTitles !== undefined ? { sectionTitles: options.sectionTitles } : {}),
     };
 
     const [updated] = await db

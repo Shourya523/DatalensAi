@@ -7,14 +7,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   ChevronUp,
-  Eye,
-  EyeOff,
-  Gauge,
-  GitFork,
   LayoutGrid,
   Loader2,
   Pencil,
-  PieChart,
   Pin,
   Radio,
   RefreshCw,
@@ -23,7 +18,6 @@ import {
   SlidersHorizontal,
   Table2,
   Trash2,
-  TrendingUp,
   Users,
   X,
 } from "lucide-react";
@@ -44,12 +38,14 @@ import { authClient } from "@/src/components/landing/auth";
 import type {
   ChartType,
   DashboardSection,
-  DashboardWidgetSpec,
   FilterValueMap,
   SavedDashboardDTO,
 } from "@/src/lib/intelligence/dashboard-types";
-import { DashboardChartCard } from "./DashboardChartCard";
-import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
+import {
+  EditableDashboardSections,
+  type DashboardLayoutUpdate,
+} from "./EditableDashboardSections";
+import { ActionTooltip } from "@/src/components/ui/info-tip";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import {
@@ -77,54 +73,6 @@ const PIN_CHART_TYPES: Array<{ value: ChartType; label: string; defaultSpan: 1 |
   { value: "area", label: "Area Chart", defaultSpan: 2 },
   { value: "pie", label: "Pie Chart", defaultSpan: 2 },
 ];
-
-const SECTION_META: Record<
-  DashboardSection,
-  { label: string; desc: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  kpis: {
-    label: "Key Metrics",
-    desc: "Live record counts and numeric measures across tables in this dashboard group",
-    icon: Gauge,
-  },
-  trends: {
-    label: "Trends & Time Series",
-    desc: "Monthly volume and metric trends from temporal columns in this group",
-    icon: TrendingUp,
-  },
-  breakdowns: {
-    label: "Distributions & Breakdowns",
-    desc: "Category donuts, segment bars, and table volume comparisons",
-    icon: PieChart,
-  },
-  relationships: {
-    label: "Relationships & Correlations",
-    desc: "Cross-table foreign-key JOIN rankings, correlations, and radar profiles",
-    icon: GitFork,
-  },
-  snapshots: {
-    label: "Record Snapshots",
-    desc: "Latest non-sensitive entries from this dashboard group",
-    icon: Table2,
-  },
-};
-
-const SECTION_ORDER: DashboardSection[] = [
-  "kpis",
-  "trends",
-  "breakdowns",
-  "relationships",
-  "snapshots",
-];
-
-function inferSection(w: DashboardWidgetSpec): DashboardSection {
-  if (w.section) return w.section;
-  if (w.type === "kpi") return "kpis";
-  if (w.type === "area" || w.type === "line" || w.type === "composed") return "trends";
-  if (w.type === "pie" || w.type === "bar") return "breakdowns";
-  if (w.type === "scatter" || w.type === "radar") return "relationships";
-  return "snapshots";
-}
 
 export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) {
   const router = useRouter();
@@ -157,9 +105,6 @@ export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) 
   // Owner layout editing state
   const [editMode, setEditMode] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
-  const [draggingWidgetId, setDraggingWidgetId] = useState<string | null>(null);
-  const [dragOverWidgetId, setDragOverWidgetId] = useState<string | null>(null);
-  const [hiddenDrawerOpen, setHiddenDrawerOpen] = useState(false);
 
   // Pin saved query dialog state
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
@@ -254,16 +199,6 @@ export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) 
 
   const activeFiltersJson = useMemo(() => JSON.stringify(filterValues), [filterValues]);
 
-  const visibleWidgets = useMemo(
-    () => (dashboard?.spec.widgets ?? []).filter((w) => !w.hidden),
-    [dashboard]
-  );
-
-  const hiddenWidgets = useMemo(
-    () => (dashboard?.spec.widgets ?? []).filter((w) => Boolean(w.hidden)),
-    [dashboard]
-  );
-
   useEffect(() => {
     if (!dashboard) return;
     const widgetsToRun = dashboard.spec.widgets.filter((w) => !w.hidden);
@@ -309,46 +244,28 @@ export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dashboard?.id, dashboard?.updatedAt, activeFiltersJson, refreshTick]);
 
-  const groupedSections = useMemo(() => {
-    if (!dashboard) return [];
-    const buckets: Record<DashboardSection, DashboardWidgetSpec[]> = {
-      kpis: [],
-      trends: [],
-      breakdowns: [],
-      relationships: [],
-      snapshots: [],
-    };
-    for (const w of visibleWidgets) {
-      buckets[inferSection(w)].push(w);
-    }
-    return SECTION_ORDER.filter((sec) => buckets[sec].length > 0).map((sec) => ({
-      id: sec,
-      meta: SECTION_META[sec],
-      widgets: buckets[sec],
-    }));
-  }, [dashboard, visibleWidgets]);
-
-  const visibleSections = useMemo(
-    () =>
-      sectionFilter === "all"
-        ? groupedSections
-        : groupedSections.filter((s) => s.id === sectionFilter),
-    [groupedSections, sectionFilter]
-  );
-
-  const persistWidgets = useCallback(
-    async (nextWidgets: DashboardWidgetSpec[], successMsg?: string) => {
+  const persistLayout = useCallback(
+    async (next: DashboardLayoutUpdate, successMsg?: string) => {
       if (!dashboard) return;
       const previous = dashboard;
       setDashboard({
         ...dashboard,
-        spec: { ...dashboard.spec, widgets: nextWidgets },
+        spec: {
+          ...dashboard.spec,
+          widgets: next.widgets,
+          sectionOrder: next.sectionOrder ?? dashboard.spec.sectionOrder,
+          sectionTitles: next.sectionTitles ?? dashboard.spec.sectionTitles,
+        },
       });
       setSavingLayout(true);
       const res = await updateCustomDashboardWidgetsAction(
         dashboard.connectionId,
         dashboard.id,
-        nextWidgets
+        next.widgets,
+        {
+          sectionOrder: next.sectionOrder,
+          sectionTitles: next.sectionTitles,
+        }
       );
       setSavingLayout(false);
       if (!res.success || !res.dashboard) {
@@ -361,71 +278,6 @@ export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) 
     },
     [dashboard]
   );
-
-  const handleMoveWidgetInSection = (
-    sectionWidgets: DashboardWidgetSpec[],
-    widgetId: string,
-    direction: -1 | 1
-  ) => {
-    if (!dashboard) return;
-    const secIdx = sectionWidgets.findIndex((w) => w.id === widgetId);
-    const targetSecIdx = secIdx + direction;
-    if (secIdx < 0 || targetSecIdx < 0 || targetSecIdx >= sectionWidgets.length) return;
-
-    const otherId = sectionWidgets[targetSecIdx].id;
-    const all = [...dashboard.spec.widgets];
-    const iA = all.findIndex((w) => w.id === widgetId);
-    const iB = all.findIndex((w) => w.id === otherId);
-    if (iA < 0 || iB < 0) return;
-    [all[iA], all[iB]] = [all[iB], all[iA]];
-    persistWidgets(all);
-  };
-
-  const handleDropReorder = (sourceId: string, targetId: string) => {
-    if (!dashboard || sourceId === targetId) return;
-    const all = [...dashboard.spec.widgets];
-    const fromIdx = all.findIndex((w) => w.id === sourceId);
-    const toIdx = all.findIndex((w) => w.id === targetId);
-    if (fromIdx < 0 || toIdx < 0) return;
-    const [moved] = all.splice(fromIdx, 1);
-    all.splice(toIdx, 0, moved);
-    persistWidgets(all);
-  };
-
-  const handleResizeSpan = (widgetId: string, span: 1 | 2 | 3 | 4) => {
-    if (!dashboard) return;
-    const next = dashboard.spec.widgets.map((w) =>
-      w.id === widgetId ? { ...w, span } : w
-    );
-    persistWidgets(next);
-  };
-
-  const handleHideWidget = (widgetId: string) => {
-    if (!dashboard) return;
-    const next = dashboard.spec.widgets.map((w) =>
-      w.id === widgetId ? { ...w, hidden: true } : w
-    );
-    persistWidgets(next, "Chart hidden. Restore it anytime from Hidden Charts.");
-  };
-
-  const handleRestoreWidget = (widgetId: string) => {
-    if (!dashboard) return;
-    const next = dashboard.spec.widgets.map((w) =>
-      w.id === widgetId ? { ...w, hidden: false } : w
-    );
-    setBatchLoading(true);
-    persistWidgets(next, "Chart restored.");
-  };
-
-  const handleRemoveWidget = (widgetId: string) => {
-    if (!dashboard) return;
-    if (dashboard.spec.widgets.length <= 1) {
-      toast.error("Keep at least one chart on the dashboard (or hide it instead).");
-      return;
-    }
-    const next = dashboard.spec.widgets.filter((w) => w.id !== widgetId);
-    persistWidgets(next, "Chart removed from dashboard.");
-  };
 
   const handleOpenPinDialog = async () => {
     if (!dashboard) return;
@@ -831,303 +683,130 @@ export function CustomDashboardViewer({ dashboardId }: { dashboardId: string }) 
         </div>
       </div>
 
-      {/* Edit Mode Banner & Hidden Charts Restore Drawer */}
-      {isOwner && editMode && (
-        <div className="rounded-xl border border-primary/35 bg-primary/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="w-4 h-4 text-primary shrink-0" />
-            <span>
-              <strong>Layout Edit Mode:</strong> Drag cards or use arrows to reorder, click <strong>1x–4x</strong> to resize width, hide noisy charts, or remove them permanently.
-            </span>
-          </div>
-
-          {hiddenWidgets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setHiddenDrawerOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border bg-background text-xs font-medium hover:bg-secondary/60"
-            >
-              <Eye className="w-3.5 h-3.5 text-primary" />
-              Hidden Charts ({hiddenWidgets.length})
-              {hiddenDrawerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            </button>
-          )}
-        </div>
-      )}
-
-      {isOwner && editMode && hiddenDrawerOpen && hiddenWidgets.length > 0 && (
-        <div className="rounded-xl border border-border/70 bg-card/70 p-4 space-y-2.5">
-          <p className="text-xs font-semibold text-muted-foreground">
-            Hidden Charts ({hiddenWidgets.length}) — click Restore to show again
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {hiddenWidgets.map((hw) => (
-              <div
-                key={hw.id}
-                className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-1.5 text-xs"
-              >
-                <span className="font-medium">{hw.title}</span>
-                <span className="text-[10px] uppercase text-muted-foreground">{hw.type}</span>
-                <button
-                  type="button"
-                  onClick={() => handleRestoreWidget(hw.id)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline ml-1"
-                >
-                  <Eye className="w-3 h-3" />
-                  Restore
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Section Focus Bar + Filters */}
-      <div className="space-y-2.5">
-        {groupedSections.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSectionFilter("all")}
-              className={cn(
-                "inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-all",
-                sectionFilter === "all"
-                  ? "bg-primary/10 text-primary border-primary/30 font-medium"
-                  : "bg-card/40 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
-              )}
-            >
-              All Sections
-              <span className="text-[10px] opacity-75 tabular-nums">
-                {visibleWidgets.length}
-              </span>
-            </button>
-            {groupedSections.map((sec) => {
-              const Icon = sec.meta.icon;
-              const active = sectionFilter === sec.id;
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => setSectionFilter(sec.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-all",
-                    active
-                      ? "bg-primary/10 text-primary border-primary/30 font-medium"
-                      : "bg-card/40 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
+      {/* Sections, Filters & Charts Grid */}
+      <EditableDashboardSections
+        dashboard={dashboard}
+        connectionId={dashboard.connectionId}
+        filterValues={filterValues}
+        widgetResults={widgetResults}
+        batchLoading={batchLoading}
+        editMode={editMode}
+        canEdit={isOwner}
+        onOpenEditMode={() => setEditMode(true)}
+        sectionFilter={sectionFilter}
+        onSectionFilterChange={setSectionFilter}
+        onUpdateLayout={persistLayout}
+        onRestoreTriggered={() => setBatchLoading(true)}
+        renderFiltersBar={() =>
+          dashboard.spec.filters.length > 0 ? (
+            <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-sm overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border/40 bg-muted/20">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-foreground">Filters</span>
+                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary text-muted-foreground tabular-nums">
+                    {dashboard.spec.filters.length} available
+                  </span>
+                  {activeFilterCount > 0 && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary tabular-nums">
+                      {activeFilterCount} active
+                    </span>
                   )}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {sec.meta.label}
-                  <span className="text-[10px] opacity-75 tabular-nums">
-                    {sec.widgets.length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {dashboard.spec.filters.length > 0 && (
-          <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-sm overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border/40 bg-muted/20">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
-                <span className="text-xs font-semibold text-foreground">Filters</span>
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary text-muted-foreground tabular-nums">
-                  {dashboard.spec.filters.length} available
-                </span>
-                {activeFilterCount > 0 && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary tabular-nums">
-                    {activeFilterCount} active
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {activeFilterCount > 0 && (
+                </div>
+                <div className="flex items-center gap-2">
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBatchLoading(true);
+                        setFilterValues({});
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary/60"
+                    >
+                      <X className="w-3 h-3" />
+                      Clear all
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setBatchLoading(true);
-                      setFilterValues({});
-                    }}
+                    onClick={() => setFiltersOpen((v) => !v)}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary/60"
                   >
-                    <X className="w-3 h-3" />
-                    Clear all
+                    {filtersOpen ? (
+                      <>
+                        Hide <ChevronUp className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        Show <ChevronDown className="w-3.5 h-3.5" />
+                      </>
+                    )}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setFiltersOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary/60"
-                >
-                  {filtersOpen ? (
-                    <>
-                      Hide <ChevronUp className="w-3.5 h-3.5" />
-                    </>
-                  ) : (
-                    <>
-                      Show <ChevronDown className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
+                </div>
               </div>
-            </div>
 
-            {filtersOpen && (
-              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {dashboard.spec.filters.map((f) => {
-                  const val = filterValues[f.id] ?? {};
-                  const labelText = f.label.replace(/_/g, " ");
+              {filtersOpen && (
+                <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {dashboard.spec.filters.map((f) => {
+                    const val = filterValues[f.id] ?? {};
+                    const labelText = f.label.replace(/_/g, " ");
 
-                  if (f.type === "date_range") {
-                    const isSet = Boolean(val.from || val.to);
+                    if (f.type === "date_range") {
+                      const isSet = Boolean(val.from || val.to);
+                      return (
+                        <div
+                          key={f.id}
+                          className={cn(
+                            "rounded-xl border px-3 py-2.5 bg-background/70 space-y-1.5",
+                            isSet ? "border-primary/40 bg-primary/[0.03]" : "border-border/60"
+                          )}
+                        >
+                          <span className="block text-[11px] font-medium text-muted-foreground capitalize truncate">
+                            {labelText}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="date"
+                              value={val.from ?? ""}
+                              onChange={(e) => updateFilter(f.id, { from: e.target.value })}
+                              className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs"
+                            />
+                            <span className="text-muted-foreground/60 text-xs">to</span>
+                            <input
+                              type="date"
+                              value={val.to ?? ""}
+                              onChange={(e) => updateFilter(f.id, { to: e.target.value })}
+                              className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs"
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={f.id}
-                        className={cn(
-                          "rounded-xl border px-3 py-2.5 bg-background/70 space-y-1.5",
-                          isSet ? "border-primary/40 bg-primary/[0.03]" : "border-border/60"
-                        )}
+                        className="rounded-xl border border-border/60 px-3 py-2.5 bg-background/70 space-y-1.5"
                       >
                         <span className="block text-[11px] font-medium text-muted-foreground capitalize truncate">
                           {labelText}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="date"
-                            value={val.from ?? ""}
-                            onChange={(e) => updateFilter(f.id, { from: e.target.value })}
-                            className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs"
-                          />
-                          <span className="text-muted-foreground/60 text-xs">to</span>
-                          <input
-                            type="date"
-                            value={val.to ?? ""}
-                            onChange={(e) => updateFilter(f.id, { to: e.target.value })}
-                            className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs"
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          value={val.value ?? ""}
+                          onChange={(e) => updateFilter(f.id, { value: e.target.value })}
+                          placeholder={`Filter ${labelText.toLowerCase()}…`}
+                          className="h-8 w-full rounded-lg border border-border/70 bg-background px-2.5 text-xs"
+                        />
                       </div>
                     );
-                  }
-
-                  return (
-                    <div
-                      key={f.id}
-                      className="rounded-xl border border-border/60 px-3 py-2.5 bg-background/70 space-y-1.5"
-                    >
-                      <span className="block text-[11px] font-medium text-muted-foreground capitalize truncate">
-                        {labelText}
-                      </span>
-                      <input
-                        type="text"
-                        value={val.value ?? ""}
-                        onChange={(e) => updateFilter(f.id, { value: e.target.value })}
-                        placeholder={`Filter ${labelText.toLowerCase()}…`}
-                        className="h-8 w-full rounded-lg border border-border/70 bg-background px-2.5 text-xs"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Charts Grid */}
-      {visibleSections.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border/70 py-14 text-center space-y-3">
-          <EyeOff className="w-7 h-7 text-muted-foreground/45 mx-auto" />
-          <p className="text-sm font-medium">All charts are currently hidden</p>
-          {isOwner && hiddenWidgets.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setEditMode(true);
-                setHiddenDrawerOpen(true);
-              }}
-              className="rounded-full gap-1.5"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              Restore Hidden Charts ({hiddenWidgets.length})
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-9">
-          {visibleSections.map((sec) => {
-            const Icon = sec.meta.icon;
-            return (
-              <section key={sec.id} className="space-y-3.5">
-                <div className="flex items-center gap-2 px-0.5">
-                  <div className="w-6 h-6 rounded-lg bg-secondary/80 border border-border/60 flex items-center justify-center">
-                    <Icon className="w-3.5 h-3.5 text-primary" />
-                  </div>
-                  <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                    {sec.meta.label}
-                  </h3>
-                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary/70 text-muted-foreground tabular-nums">
-                    {sec.widgets.length}
-                  </span>
-                  <InfoTip label={sec.meta.desc} />
+                  })}
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {sec.widgets.map((widget, wIdx) => (
-                    <DashboardChartCard
-                      key={`${dashboard.id}-${widget.id}`}
-                      connectionId={dashboard.connectionId}
-                      widget={widget}
-                      filterValues={filterValues}
-                      filterSpecs={dashboard.spec.filters}
-                      prefetched={widgetResults[widget.id]}
-                      batchLoading={batchLoading}
-                      editControls={
-                        isOwner && editMode
-                          ? {
-                              enabled: true,
-                              canMoveLeft: wIdx > 0,
-                              canMoveRight: wIdx < sec.widgets.length - 1,
-                              isDragOver: dragOverWidgetId === widget.id,
-                              onMoveLeft: () =>
-                                handleMoveWidgetInSection(sec.widgets, widget.id, -1),
-                              onMoveRight: () =>
-                                handleMoveWidgetInSection(sec.widgets, widget.id, 1),
-                              onResizeSpan: (sp) => handleResizeSpan(widget.id, sp),
-                              onHide: () => handleHideWidget(widget.id),
-                              onRemove: () => handleRemoveWidget(widget.id),
-                              onDragStart: () => setDraggingWidgetId(widget.id),
-                              onDragOver: (e) => {
-                                e.preventDefault();
-                                e.dataTransfer.dropEffect = "move";
-                                setDragOverWidgetId(widget.id);
-                              },
-                              onDrop: () => {
-                                if (draggingWidgetId) {
-                                  handleDropReorder(draggingWidgetId, widget.id);
-                                }
-                                setDraggingWidgetId(null);
-                                setDragOverWidgetId(null);
-                              },
-                              onDragEnd: () => {
-                                setDraggingWidgetId(null);
-                                setDragOverWidgetId(null);
-                              },
-                            }
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+              )}
+            </div>
+          ) : null
+        }
+      />
 
       {/* Pin Saved SQL Query Modal */}
       <Dialog open={pinDialogOpen} onOpenChange={setPinDialogOpen}>

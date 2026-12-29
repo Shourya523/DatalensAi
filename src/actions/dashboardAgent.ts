@@ -34,8 +34,10 @@ import {
 import {
   DASHBOARD_GENERATOR_VERSION,
   DashboardSpecSchema,
+  DashboardWidgetSchema,
   type ChartLocalStats,
   type DashboardFilterSpec,
+  type DashboardSection,
   type DashboardSpec,
   type DashboardWidgetSpec,
   type FilterValueMap,
@@ -378,6 +380,70 @@ export async function deleteDashboardAction(connectionId: string, dashboardId: s
 
     await invalidateConnectionCache(resolved.userId, resolved.id);
     return { success: true };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Updates widget order, span sizes, hidden flags, section order, and section titles
+ * on any Overview / AI Dashboard (and custom dashboards).
+ */
+export async function updateDashboardLayoutAction(
+  connectionId: string,
+  dashboardId: string,
+  layout: {
+    widgets: DashboardWidgetSpec[];
+    sectionOrder?: DashboardSection[];
+    sectionTitles?: Record<string, string>;
+  }
+): Promise<{ success: boolean; data?: SavedDashboardDTO; error?: string }> {
+  try {
+    await ensureRbacSchema();
+    const isDemo = connectionId === DEMO_CONNECTION_ID || connectionId === "demo-mode";
+    const resolved = isDemo
+      ? await resolveAuthorizedConnection(connectionId)
+      : await requireWorkspacePermission(connectionId, "manage_dashboards");
+
+    if (!resolved) {
+      return { success: false, error: "Unauthorized or insufficient role to edit dashboard." };
+    }
+
+    const [existing] = await db
+      .select()
+      .from(aiDashboards)
+      .where(and(eq(aiDashboards.id, dashboardId), eq(aiDashboards.connectionId, resolved.id)))
+      .limit(1);
+
+    if (!existing) {
+      return { success: false, error: "Dashboard not found." };
+    }
+
+    if (!layout.widgets || layout.widgets.length === 0) {
+      return { success: false, error: "Keep at least one chart on the dashboard (or hide it instead)." };
+    }
+
+    const parsedSpec = DashboardSpecSchema.parse(existing.spec);
+    const parsedWidgets = DashboardWidgetSchema.array().min(1).parse(layout.widgets);
+    const nextSpec = {
+      ...parsedSpec,
+      widgets: parsedWidgets,
+      ...(layout.sectionOrder !== undefined ? { sectionOrder: layout.sectionOrder } : {}),
+      ...(layout.sectionTitles !== undefined ? { sectionTitles: layout.sectionTitles } : {}),
+    };
+
+    const [updated] = await db
+      .update(aiDashboards)
+      .set({
+        spec: nextSpec,
+        updatedAt: new Date(),
+      })
+      .where(eq(aiDashboards.id, existing.id))
+      .returning();
+
+    const sessionUserId = await getCurrentSessionUserId();
+    await invalidateConnectionCache(sessionUserId ?? resolved.userId, resolved.id);
+    return { success: true, data: toDTO(updated) };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -45,6 +45,7 @@ import {
   Database,
   EyeOff,
   GripVertical,
+  MoveHorizontal,
   Pin,
   Trash2,
 } from "lucide-react";
@@ -212,6 +213,57 @@ export const DashboardChartCard = React.memo(function DashboardChartCard({
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [qaMessages, setQaMessages] = useState<ChartQaMessage[]>([]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const resizeSpanRef = useRef<1 | 2 | 3 | 4>(widget.span);
+  const [resizePreviewSpan, setResizePreviewSpan] = useState<1 | 2 | 3 | 4 | null>(null);
+
+  const handleStartDragResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!editControls?.enabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const cardEl = cardRef.current;
+      const gridEl = cardEl?.parentElement;
+      if (!cardEl || !gridEl) return;
+
+      const cardRect = cardEl.getBoundingClientRect();
+      const gridRect = gridEl.getBoundingClientRect();
+      const colWidth = Math.max(120, gridRect.width / 4);
+
+      resizeSpanRef.current = widget.span;
+      setResizePreviewSpan(widget.span);
+
+      const onPointerMove = (ev: PointerEvent) => {
+        const desiredWidth = Math.max(colWidth * 0.5, ev.clientX - cardRect.left);
+        const snapped = Math.max(1, Math.min(4, Math.round(desiredWidth / colWidth))) as
+          | 1
+          | 2
+          | 3
+          | 4;
+        if (resizeSpanRef.current !== snapped) {
+          resizeSpanRef.current = snapped;
+          setResizePreviewSpan(snapped);
+        }
+      };
+
+      const finishResize = () => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", finishResize);
+        window.removeEventListener("pointercancel", finishResize);
+        const finalSpan = resizeSpanRef.current;
+        setResizePreviewSpan(null);
+        if (finalSpan !== widget.span) {
+          editControls.onResizeSpan(finalSpan);
+        }
+      };
+
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", finishResize);
+      window.addEventListener("pointercancel", finishResize);
+    },
+    [editControls, widget.span]
+  );
 
   // Sync from single batched server action response (zero extra round-trips!)
   useEffect(() => {
@@ -686,33 +738,46 @@ export const DashboardChartCard = React.memo(function DashboardChartCard({
 
   return (
     <div
-      draggable={Boolean(editControls?.enabled)}
+      ref={cardRef}
+      draggable={Boolean(editControls?.enabled && resizePreviewSpan === null)}
       onDragStart={(e) => {
-        if (!editControls?.enabled) return;
+        if (!editControls?.enabled || resizePreviewSpan !== null) return;
         e.dataTransfer.setData("text/datalens-widget", widget.id);
         e.dataTransfer.effectAllowed = "move";
         editControls.onDragStart();
       }}
       onDragOver={(e) => {
         if (!editControls?.enabled) return;
+        if (e.dataTransfer.types.includes("text/datalens-section")) return;
         editControls.onDragOver(e);
       }}
       onDrop={(e) => {
         if (!editControls?.enabled) return;
+        if (e.dataTransfer.types.includes("text/datalens-section")) return;
         e.preventDefault();
+        e.stopPropagation();
         editControls.onDrop();
       }}
       onDragEnd={() => editControls?.onDragEnd()}
       className={cn(
         "group relative flex flex-col rounded-2xl border bg-card/60 backdrop-blur-sm p-5 transition-all",
-        editControls?.isDragOver
-          ? "border-primary ring-2 ring-primary/30 bg-primary/[0.04]"
-          : editControls?.enabled
-            ? "border-primary/35 hover:border-primary/60"
-            : "border-border/60 hover:border-border",
-        SPAN_CLASS[widget.span] || "lg:col-span-2"
+        resizePreviewSpan !== null
+          ? "border-primary ring-2 ring-primary/40 shadow-lg select-none"
+          : editControls?.isDragOver
+            ? "border-primary ring-2 ring-primary/30 bg-primary/[0.04]"
+            : editControls?.enabled
+              ? "border-primary/35 hover:border-primary/60"
+              : "border-border/60 hover:border-border",
+        SPAN_CLASS[resizePreviewSpan ?? widget.span] || "lg:col-span-2"
       )}
     >
+      {/* Live drag-to-resize indicator */}
+      {resizePreviewSpan !== null && (
+        <div className="pointer-events-none absolute -top-3 right-3 z-20 inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[10.5px] font-semibold text-primary-foreground shadow-md tabular-nums">
+          <MoveHorizontal className="w-3 h-3" />
+          {resizePreviewSpan} / 4 cols
+        </div>
+      )}
       {/* Owner Layout Edit Bar */}
       {editControls?.enabled && (
         <div className="mb-3 pb-2 border-b border-border/50 flex flex-wrap items-center justify-between gap-2">
@@ -983,6 +1048,35 @@ export const DashboardChartCard = React.memo(function DashboardChartCard({
             </ActionTooltip>
           </form>
         </div>
+      )}
+
+      {/* Drag-to-resize right-edge & corner handles (hidden below lg grid) */}
+      {editControls?.enabled && (
+        <>
+          <div
+            data-resize-handle
+            onPointerDown={handleStartDragResize}
+            title="Drag horizontally to resize chart width (1–4 columns)"
+            className="hidden lg:flex absolute top-3 bottom-3 -right-1.5 w-3 cursor-ew-resize items-center justify-center group/resize z-10"
+          >
+            <div className="h-10 w-1 rounded-full bg-primary/25 group-hover/resize:bg-primary group-hover/resize:h-14 transition-all" />
+          </div>
+          <div
+            data-resize-handle
+            onPointerDown={handleStartDragResize}
+            title="Drag to resize chart width (1–4 columns)"
+            className="hidden lg:flex absolute bottom-1.5 right-1.5 w-4 h-4 cursor-nwse-resize items-end justify-end opacity-60 hover:opacity-100 z-10"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" className="text-primary">
+              <path
+                d="M9 1L1 9M9 5L5 9"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </>
       )}
     </div>
   );

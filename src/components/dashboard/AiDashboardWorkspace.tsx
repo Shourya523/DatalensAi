@@ -15,11 +15,7 @@ import {
   AlertCircle,
   Cpu,
   CheckCircle2,
-  TrendingUp,
-  PieChart,
-  GitFork,
-  Table2,
-  Gauge,
+  Pencil,
   RotateCcw,
   ChevronDown,
   ChevronUp,
@@ -30,6 +26,7 @@ import {
   generateDashboardFromPromptAction,
   getOrCreateDefaultDashboardAction,
   rebuildDefaultDashboardAction,
+  updateDashboardLayoutAction,
   type WidgetExecutionResult,
 } from "@/src/actions/dashboardAgent";
 import { getDashboardIntentContextAction } from "@/src/actions/dashboardIntent";
@@ -40,14 +37,17 @@ import type {
 import { TableCombinationBuilder } from "@/src/components/connect/TableCombinationBuilder";
 import type {
   DashboardSection,
-  DashboardWidgetSpec,
   FilterValueMap,
   SavedDashboardDTO,
 } from "@/src/lib/intelligence/dashboard-types";
-import { DashboardChartCard } from "./DashboardChartCard";
+import {
+  EditableDashboardSections,
+  type DashboardLayoutUpdate,
+} from "./EditableDashboardSections";
 import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/lib/utils";
+import { toast } from "sonner";
 
 const PROMPT_SUGGESTIONS = [
   "Full executive & analytical suite covering every table and relationship",
@@ -55,54 +55,6 @@ const PROMPT_SUGGESTIONS = [
   "Cross-table foreign key join rankings & entity comparisons",
   "Correlation scatter plots, radar profiles & operational distributions",
 ];
-
-const SECTION_META: Record<
-  DashboardSection,
-  { label: string; desc: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  kpis: {
-    label: "Key Metrics",
-    desc: "Live record counts, numeric sums/averages, and distinct linked entities across every business table",
-    icon: Gauge,
-  },
-  trends: {
-    label: "Trends & Time Series",
-    desc: "Monthly volume area charts, line trends, and composed volume-vs-measure timelines",
-    icon: TrendingUp,
-  },
-  breakdowns: {
-    label: "Distributions & Breakdowns",
-    desc: "Record volume comparisons, category donuts, and measure-by-segment bar charts",
-    icon: PieChart,
-  },
-  relationships: {
-    label: "Relationships & Correlations",
-    desc: "Cross-table foreign-key JOIN rankings, numeric scatter correlations, and radar profiles",
-    icon: GitFork,
-  },
-  snapshots: {
-    label: "Record Snapshots",
-    desc: "Latest non-sensitive entries (passwords, tokens, emails, and phones excluded)",
-    icon: Table2,
-  },
-};
-
-const SECTION_ORDER: DashboardSection[] = [
-  "kpis",
-  "trends",
-  "breakdowns",
-  "relationships",
-  "snapshots",
-];
-
-function inferSection(w: DashboardWidgetSpec): DashboardSection {
-  if (w.section) return w.section;
-  if (w.type === "kpi") return "kpis";
-  if (w.type === "area" || w.type === "line" || w.type === "composed") return "trends";
-  if (w.type === "pie" || w.type === "bar") return "breakdowns";
-  if (w.type === "scatter" || w.type === "radar") return "relationships";
-  return "snapshots";
-}
 
 export function AiDashboardWorkspace({
   connectionId,
@@ -127,6 +79,8 @@ export function AiDashboardWorkspace({
   const [refreshTick, setRefreshTick] = useState(0);
   const [widgetResults, setWidgetResults] = useState<Record<string, WidgetExecutionResult>>({});
   const [batchLoading, setBatchLoading] = useState(true);
+  const [editMode, setEditMode] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
   const [architectOpen, setArchitectOpen] = useState(false);
   const [schemaLoading, setSchemaLoading] = useState(false);
@@ -222,9 +176,10 @@ export function AiDashboardWorkspace({
 
     let cancelled = false;
     setBatchLoading(true);
+    const widgetsToRun = activeDashboard.spec.widgets.filter((w) => !w.hidden);
     executeDashboardWidgetsBatchAction(
       connectionId,
-      activeDashboard.spec.widgets,
+      widgetsToRun,
       debouncedFilterValues,
       {
         filterSpecs: activeDashboard.spec.filters,
@@ -254,31 +209,43 @@ export function AiDashboardWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionId, activeDashboard?.id, activeDashboard?.updatedAt, activeFiltersJson, refreshTick]);
 
-  const groupedSections = useMemo(() => {
-    if (!activeDashboard) return [];
-    const buckets: Record<DashboardSection, DashboardWidgetSpec[]> = {
-      kpis: [],
-      trends: [],
-      breakdowns: [],
-      relationships: [],
-      snapshots: [],
-    };
-    for (const w of activeDashboard.spec.widgets) {
-      buckets[inferSection(w)].push(w);
-    }
-    return SECTION_ORDER.filter((sec) => buckets[sec].length > 0).map((sec) => ({
-      id: sec,
-      meta: SECTION_META[sec],
-      widgets: buckets[sec],
-    }));
-  }, [activeDashboard]);
-
-  const visibleSections = useMemo(
-    () =>
-      sectionFilter === "all"
-        ? groupedSections
-        : groupedSections.filter((s) => s.id === sectionFilter),
-    [groupedSections, sectionFilter]
+  const handleUpdateLayout = useCallback(
+    async (next: DashboardLayoutUpdate, successMsg?: string) => {
+      if (!activeDashboard) return;
+      const previous = dashboards;
+      setDashboards((prev) =>
+        prev.map((d) =>
+          d.id === activeDashboard.id
+            ? {
+                ...d,
+                spec: {
+                  ...d.spec,
+                  widgets: next.widgets,
+                  sectionOrder: next.sectionOrder ?? d.spec.sectionOrder,
+                  sectionTitles: next.sectionTitles ?? d.spec.sectionTitles,
+                },
+              }
+            : d
+        )
+      );
+      setSavingLayout(true);
+      const res = await updateDashboardLayoutAction(connectionId, activeDashboard.id, {
+        widgets: next.widgets,
+        sectionOrder: next.sectionOrder,
+        sectionTitles: next.sectionTitles,
+      });
+      setSavingLayout(false);
+      if (!res.success || !res.data) {
+        setDashboards(previous);
+        toast.error(res.error || "Failed to save dashboard layout.");
+        return;
+      }
+      setDashboards((prev) =>
+        prev.map((d) => (d.id === res.data!.id ? res.data! : d))
+      );
+      if (successMsg) toast.success(successMsg);
+    },
+    [activeDashboard, connectionId, dashboards]
   );
 
   const hasFocusSelection =
@@ -517,63 +484,61 @@ export function AiDashboardWorkspace({
             })}
           </div>
 
-          {activeDashboard && (
-            <p className="text-xs text-muted-foreground hidden 2xl:block truncate max-w-lg">
-              {activeDashboard.description}
-            </p>
-          )}
+          <div className="flex items-center gap-2.5 ml-auto">
+            {activeDashboard && (
+              <p className="text-xs text-muted-foreground hidden 2xl:block truncate max-w-md">
+                {activeDashboard.description}
+              </p>
+            )}
+            {activeDashboard && !restrictedToCustomGroups && (
+              <ActionTooltip label="Drag-and-drop section headings and charts, rename sections, resize width, or hide charts">
+                <Button
+                  type="button"
+                  variant={editMode ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setEditMode((v) => !v)}
+                  className="h-8 rounded-full gap-1.5 text-xs"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  {editMode ? "Done Editing" : "Edit Charts"}
+                  {savingLayout && <Loader2 className="w-3 h-3 animate-spin" />}
+                </Button>
+              </ActionTooltip>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Section Focus Bar + Global Filter Bar */}
-      {activeDashboard && (
-        <div className="space-y-2.5">
-          {groupedSections.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSectionFilter("all")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-all",
-                  sectionFilter === "all"
-                    ? "bg-primary/10 text-primary border-primary/30 font-medium"
-                    : "bg-card/40 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
-                )}
-              >
-                All Sections
-                <span className="text-[10px] opacity-75 tabular-nums">
-                  {activeDashboard.spec.widgets.length}
-                </span>
-              </button>
-              {groupedSections.map((sec) => {
-                const Icon = sec.meta.icon;
-                const active = sectionFilter === sec.id;
-                return (
-                  <ActionTooltip key={sec.id} label={sec.meta.desc}>
-                    <button
-                      type="button"
-                      onClick={() => setSectionFilter(sec.id)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-all",
-                        active
-                          ? "bg-primary/10 text-primary border-primary/30 font-medium"
-                          : "bg-card/40 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
-                      )}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      {sec.meta.label}
-                      <span className="text-[10px] opacity-75 tabular-nums">
-                        {sec.widgets.length}
-                      </span>
-                    </button>
-                  </ActionTooltip>
-                );
-              })}
-            </div>
-          )}
-
-          {activeDashboard.spec.filters.length > 0 && (
-            <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-sm overflow-hidden">
+      {/* Sectioned Widget Grids, Focus Bar & Global Filter Bar */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 1, 1, 1, 2, 2, 2, 2].map((span, idx) => (
+            <div
+              key={idx}
+              className={cn(
+                "rounded-2xl border border-border/50 bg-card/40 p-5 animate-pulse",
+                span === 2 ? "lg:col-span-2 h-72" : "lg:col-span-1 h-32"
+              )}
+            />
+          ))}
+        </div>
+      ) : activeDashboard ? (
+        <EditableDashboardSections
+          dashboard={activeDashboard}
+          connectionId={connectionId}
+          filterValues={debouncedFilterValues}
+          widgetResults={widgetResults}
+          batchLoading={batchLoading}
+          editMode={editMode}
+          canEdit={!restrictedToCustomGroups}
+          onOpenEditMode={() => setEditMode(true)}
+          sectionFilter={sectionFilter}
+          onSectionFilterChange={setSectionFilter}
+          onUpdateLayout={handleUpdateLayout}
+          onRestoreTriggered={() => setBatchLoading(true)}
+          renderFiltersBar={() =>
+            activeDashboard.spec.filters.length > 0 ? (
+              <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-sm overflow-hidden">
               {/* Filter Bar Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border/40 bg-muted/20">
                 <div className="flex items-center gap-2">
@@ -728,60 +693,9 @@ export function AiDashboardWorkspace({
                 </div>
               )}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Sectioned Widget Grids */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 1, 1, 1, 2, 2, 2, 2].map((span, idx) => (
-            <div
-              key={idx}
-              className={cn(
-                "rounded-2xl border border-border/50 bg-card/40 p-5 animate-pulse",
-                span === 2 ? "lg:col-span-2 h-72" : "lg:col-span-1 h-32"
-              )}
-            />
-          ))}
-        </div>
-      ) : activeDashboard ? (
-        <div className="space-y-9">
-          {visibleSections.map((sec) => {
-            const Icon = sec.meta.icon;
-            return (
-              <section key={sec.id} className="space-y-3.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-lg bg-secondary/80 border border-border/60 flex items-center justify-center">
-                      <Icon className="w-3.5 h-3.5 text-primary" />
-                    </div>
-                    <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                      {sec.meta.label}
-                    </h3>
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary/70 text-muted-foreground tabular-nums">
-                      {sec.widgets.length}
-                    </span>
-                    <InfoTip label={sec.meta.desc} />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {sec.widgets.map((widget) => (
-                    <DashboardChartCard
-                      key={`${activeDashboard.id}-${widget.id}`}
-                      connectionId={connectionId}
-                      widget={widget}
-                      filterValues={debouncedFilterValues}
-                      filterSpecs={activeDashboard.spec.filters}
-                      prefetched={widgetResults[widget.id]}
-                      batchLoading={batchLoading}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+            ) : null
+          }
+        />
       ) : (
         <div className="rounded-2xl border border-dashed border-border/70 py-16 text-center px-6 space-y-3">
           <LayoutGrid className="w-8 h-8 text-muted-foreground/40 mx-auto" />

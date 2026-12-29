@@ -70,6 +70,8 @@ export const DashboardSpecSchema = z.object({
   description: z.string().default(""),
   generatedBy: z.enum(["ai_agent", "deterministic"]).default("ai_agent"),
   generatorVersion: z.number().int().optional(),
+  sectionOrder: z.array(DashboardSectionSchema).optional(),
+  sectionTitles: z.record(z.string(), z.string()).optional(),
   filters: z.array(DashboardFilterSchema).default([]),
   widgets: z.array(DashboardWidgetSchema).min(1),
 });
