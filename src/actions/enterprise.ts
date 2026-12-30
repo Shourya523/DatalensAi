@@ -22,6 +22,7 @@ import {
   requireWorkspacePermission,
   resolveAuthorizedConnection,
 } from "@/src/lib/security/connections";
+import { getTableRbacPolicy, validateSqlTableAccess } from "@/src/lib/security/tableRbac";
 import { ensurePersonalWorkspace } from "@/src/lib/security/workspaces";
 import {
   DEFAULT_QUERY_TIMEOUT_MS,
@@ -113,7 +114,29 @@ export async function analyzeSqlPlanAction(
         return { success: false, error: `Blocked unsafe SQL: ${schemaGuard.reason}` };
       }
     }
-    const snapshot = await loadSnapshotForAgent(resolved);
+
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const tableAccess = validateSqlTableAccess(safeSql, policy);
+    if (!tableAccess.allowed) {
+      return {
+        success: false,
+        error: `Access denied: Your RBAC group does not grant permission to analyze SQL referencing table(s): ${tableAccess.blockedTables.join(", ")}`,
+      };
+    }
+
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    const snapshot =
+      rawSnapshot && policy.restricted
+        ? {
+            ...rawSnapshot,
+            tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: rawSnapshot.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : rawSnapshot;
     let planTree = null;
     let rawExplainNote = "Estimated planner output (EXPLAIN without ANALYZE — zero rows executed or sent to AI).";
 

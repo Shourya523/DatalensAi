@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "../../../../components/dashboard/DashboardLayout";
 import { getUserConnections } from "../../../../actions/db";
@@ -11,6 +11,7 @@ import {
   type ImpactSimulationResult,
 } from "../../../../actions/impactSimulator";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Button } from "../../../../components/ui/button";
 import { Card } from "../../../../components/ui/card";
 import { Badge } from "../../../../components/ui/badge";
@@ -43,6 +44,7 @@ export default function ImpactSimulatorDynamicPage({ params }: { params: Promise
   const router = useRouter();
 
   const { data: session, isPending: authLoading } = authClient.useSession();
+  const sessionUserId = session?.user?.id ?? null;
   const [connections, setConnections] = useState<any[]>([]);
   const [step, setStep] = useState(1);
   const [changeType, setChangeType] = useState<ChangeType>("drop_column");
@@ -54,34 +56,44 @@ export default function ImpactSimulatorDynamicPage({ params }: { params: Promise
   const [loadingTables, setLoadingTables] = useState(false);
   const [result, setResult] = useState<ImpactSimulationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loadedConnsUserRef = useRef<string | null | undefined>(undefined);
+  const loadedTablesKeyRef = useRef<string | null>(null);
 
-  // Fetch connections
+  useNavLoadingHold(authLoading || loadingTables || loading);
+
+  // Fetch connections once per user session ID
   useEffect(() => {
+    if (authLoading) return;
+    if (loadedConnsUserRef.current === sessionUserId) return;
+    loadedConnsUserRef.current = sessionUserId;
     const fetchConns = async () => {
       let userConns: any[] = [];
-      if (session?.user?.id) {
-        const res = await getUserConnections(session.user.id);
+      if (sessionUserId) {
+        const res = await getUserConnections(sessionUserId);
         if (res.success) userConns = res.data || [];
       }
       setConnections([{ id: DEMO_ID, name: "✨ Demo eCommerce DB" }, ...userConns.filter(c => c.id !== DEMO_ID)]);
     };
     fetchConns();
-  }, [session]);
+  }, [authLoading, sessionUserId]);
 
-  // Load tables for active connection
+  // Load tables only when connectionId or session user changes
   useEffect(() => {
+    if (!decodedConnectionId || authLoading) return;
+    const key = `${decodedConnectionId}::${sessionUserId ?? "anon"}`;
+    if (loadedTablesKeyRef.current === key) return;
+    loadedTablesKeyRef.current = key;
     const loadTables = async () => {
-      if (!decodedConnectionId || authLoading) return;
       setLoadingTables(true);
       setTables([]);
       setSelectedTable("");
       setSelectedColumn("");
-      const res = await getConnectionTablesAction(decodedConnectionId, session?.user?.id);
+      const res = await getConnectionTablesAction(decodedConnectionId, sessionUserId ?? undefined);
       if (res.success && res.data) setTables(res.data);
       setLoadingTables(false);
     };
     loadTables();
-  }, [decodedConnectionId, session, authLoading]);
+  }, [decodedConnectionId, sessionUserId, authLoading]);
 
   const columns = tables.find((t) => t.name === selectedTable)?.columns ?? [];
 

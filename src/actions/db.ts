@@ -65,6 +65,7 @@ import {
 import {
   filterSchemaAndRelationsByPolicy,
   getTableRbacPolicy,
+  validateSqlTableAccess,
   type RelationLike,
   type SchemaColumnLike,
 } from "@/src/lib/security/tableRbac";
@@ -787,6 +788,26 @@ export async function runCustomQuery(
       if (!schemaGuard.valid) {
         return { success: false, error: `Security Policy: ${schemaGuard.reason}` };
       }
+    }
+
+    const policy = await getTableRbacPolicy(resolved.id, authUserId ?? null, resolved);
+    const tableAccess = validateSqlTableAccess(validation.normalizedSql, policy);
+    if (!tableAccess.allowed) {
+      await recordAuditLog({
+        userId: resolved.userId,
+        connectionId: resolved.id,
+        action: "query.blocked_rbac",
+        status: "blocked",
+        details: {
+          blockedTables: tableAccess.blockedTables,
+          sqlPreview: sqlText.slice(0, 200),
+        },
+      });
+      return {
+        success: false,
+        restricted: true,
+        error: `Access denied: Your RBAC group does not grant permission to query table(s): ${tableAccess.blockedTables.join(", ")}`,
+      };
     }
 
     const maxRows = options.maxRows ?? DEFAULT_ROW_LIMIT;

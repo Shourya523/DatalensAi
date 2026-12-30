@@ -1,56 +1,81 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "../../../../components/dashboard/DashboardLayout";
 import { getConnectionTableQualityAction, getUserConnections, getConnectionMetadataAction } from "../../../../actions/db";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Card } from "../../../../components/ui/card";
 import { Button } from "../../../../components/ui/button";
-import { Loader2, AlertTriangle, CheckCircle2, BarChart3, Sparkles, Database } from "lucide-react";
+import { Loader2, Lock, AlertTriangle, CheckCircle2, BarChart3, Sparkles, Database, ShieldCheck } from "lucide-react";
 import { InfoTip } from "../../../../components/ui/info-tip";
 
 export default function QualityDynamicPage({ params }: { params: Promise<{ connectionId: string }> }) {
   const { connectionId } = use(params);
   const router = useRouter();
   const { data: session, isPending: authLoading } = authClient.useSession();
-  
+  const sessionUserId = session?.user?.id ?? null;
+
   const [connections, setConnections] = useState<any[]>([]);
   const [tables, setTables] = useState<any[]>([]);
   const [selectedTable, setSelectedTable] = useState<string>("");
-  
+  const [rbacRestricted, setRbacRestricted] = useState(false);
+
+  const [isFetchingConns, setIsFetchingConns] = useState(false);
   const [isFetchingTables, setIsFetchingTables] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [qualityData, setQualityData] = useState<any>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  const loadedConnsUserRef = useRef<string | null | undefined>(undefined);
+  const loadedSchemaKeyRef = useRef<string | null>(null);
 
   const DEMO_ID = "demo-neon-db";
 
-  // Fetch connections
+  useNavLoadingHold(authLoading || isFetchingConns || isFetchingTables || isAnalyzing);
+
+  // Fetch connections once per user session ID (do not refetch on browser tab focus)
   useEffect(() => {
+    if (authLoading) return;
+    if (loadedConnsUserRef.current === sessionUserId) return;
+    loadedConnsUserRef.current = sessionUserId;
+
     const fetchConns = async () => {
-      let userConns: any[] = [];
-      if (session?.user?.id) {
-        const res = await getUserConnections(session.user.id);
-        if (res.success) userConns = res.data || [];
+      setIsFetchingConns(true);
+      try {
+        let userConns: any[] = [];
+        if (sessionUserId) {
+          const res = await getUserConnections(sessionUserId);
+          if (res.success) userConns = res.data || [];
+        }
+        const demoConn = { id: DEMO_ID, name: "Demo eCommerce Database (Neon)", isDemo: true };
+        setConnections([demoConn, ...userConns.filter(c => c.id !== DEMO_ID)]);
+      } finally {
+        setIsFetchingConns(false);
       }
-      const demoConn = { id: DEMO_ID, name: "Demo eCommerce Database (Neon)", isDemo: true };
-      setConnections([demoConn, ...userConns.filter(c => c.id !== DEMO_ID)]);
     };
     fetchConns();
-  }, [session]);
+  }, [authLoading, sessionUserId]);
 
-  // Fetch tables when connectionId or connections list updates
+  // Fetch tables only when connectionId or authenticated user actually changes (survives browser tab switching)
   useEffect(() => {
+    if (!connectionId || authLoading) return;
+    const targetKey = `${connectionId}::${sessionUserId ?? "anon"}`;
+    if (loadedSchemaKeyRef.current === targetKey) return;
+    loadedSchemaKeyRef.current = targetKey;
+
+    let cancelled = false;
     const fetchTables = async () => {
-      if (!connectionId || authLoading) return;
-      
       setQualityData(null);
+      setAuditError(null);
       setTables([]);
       setSelectedTable("");
       setIsFetchingTables(true);
 
       try {
         const res = await getConnectionMetadataAction(connectionId);
+        if (cancelled) return;
 
         if (res.success && res.data?.schema) {
           const schemaArray = res.data.schema;
@@ -65,17 +90,21 @@ export default function QualityDynamicPage({ params }: { params: Promise<{ conne
             )
           }));
 
+          setRbacRestricted(Boolean((res.data as any).rbacRestricted));
           setTables(mappedTables);
         }
       } catch (err) {
         console.error("Error in fetchTables:", err);
       } finally {
-        setIsFetchingTables(false);
+        if (!cancelled) setIsFetchingTables(false);
       }
     };
 
     fetchTables();
-  }, [connectionId, session, authLoading, connections.length]);
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionId, authLoading, sessionUserId]);
 
   const handleConnectionChange = (newConnId: string) => {
     if (!newConnId) return;
@@ -86,12 +115,18 @@ export default function QualityDynamicPage({ params }: { params: Promise<{ conne
     const tableObj = tables.find(t => t.name === selectedTable);
     if (!connectionId || !tableObj) return;
 
+    setAuditError(null);
     setIsAnalyzing(true);
     try {
       const res = await getConnectionTableQualityAction(connectionId, selectedTable, tableObj.columns);
-      if (res.success) setQualityData(res.data);
+      if (res.success) {
+        setQualityData(res.data);
+      } else {
+        setAuditError(res.error || "Quality audit failed.");
+      }
     } catch (err) {
       console.error("Audit failed:", err);
+      setAuditError("Quality audit failed.");
     } finally {
       setIsAnalyzing(false);
     }
@@ -102,6 +137,12 @@ export default function QualityDynamicPage({ params }: { params: Promise<{ conne
       <div className="mb-8">
         <div className="flex items-center gap-2 mb-1">
           <h1 className="text-2xl font-bold">Data Quality Audit</h1>
+          {rbacRestricted && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+              <ShieldCheck className="w-3 h-3" />
+              RBAC Scoped
+            </span>
+          )}
           <InfoTip label="Profiles a selected table directly in your database to compute non-null completeness, distinct uniqueness, and numeric averages." />
         </div>
         <p className="text-sm text-muted-foreground">Analyze completeness, uniqueness, and statistical health.</p>
@@ -160,6 +201,23 @@ export default function QualityDynamicPage({ params }: { params: Promise<{ conne
           {isAnalyzing ? "Analyzing Rows..." : "Run Quality Audit"}
         </Button>
       </div>
+
+      {auditError && (
+        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive flex items-center gap-2">
+          <Lock className="w-4 h-4 shrink-0" />
+          {auditError}
+        </div>
+      )}
+
+      {!isFetchingTables && rbacRestricted && tables.length === 0 && (
+        <Card className="p-8 text-center space-y-2 border-dashed mb-6">
+          <Lock className="w-8 h-8 text-amber-500/70 mx-auto" />
+          <p className="text-sm font-semibold">No RBAC tables assigned</p>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">
+            Your workspace account does not have access to any custom dashboard tables in this database.
+          </p>
+        </Card>
+      )}
 
       {/* Loading Placeholder for Results */}
       {!qualityData && isAnalyzing && (

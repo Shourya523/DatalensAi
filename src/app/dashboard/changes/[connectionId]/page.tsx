@@ -9,6 +9,7 @@ import {
 } from "@/src/actions/intelligence";
 import { Button } from "@/src/components/ui/button";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   Clock,
   GitCommitHorizontal,
@@ -35,25 +36,48 @@ export default function SchemaChangesPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  useNavLoadingHold(loading);
+
+  const applyScanRes = useCallback(
+    (res: Awaited<ReturnType<typeof getSchemaChangeHistoryAction>>) => {
+      if (!res.success || !res.data) {
+        setError(res.error || "Could not load schema change history.");
+      } else {
+        setError(null);
+        setConnectionName(res.data.connectionName);
+        setIsDemo(res.data.isDemo);
+        setScans(res.data.scans);
+        if (res.data.scans.length > 0 && selectedVersion === null) {
+          setSelectedVersion(res.data.scans[0].version);
+        }
+      }
+      setLoading(false);
+    },
+    [selectedVersion]
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     const res = await getSchemaChangeHistoryAction(decodedId);
-    if (!res.success || !res.data) {
-      setError(res.error || "Could not load schema change history.");
-    } else {
-      setConnectionName(res.data.connectionName);
-      setIsDemo(res.data.isDemo);
-      setScans(res.data.scans);
-      if (res.data.scans.length > 0 && selectedVersion === null) {
-        setSelectedVersion(res.data.scans[0].version);
-      }
-    }
-    setLoading(false);
-  }, [decodedId, selectedVersion]);
+    applyScanRes(res);
+  }, [decodedId, applyScanRes]);
 
   useEffect(() => {
-    load();
+    let cancelled = false;
+    getSchemaChangeHistoryAction(decodedId)
+      .then((res) => {
+        if (!cancelled) applyScanRes(res);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Could not load schema change history.");
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decodedId]);
 

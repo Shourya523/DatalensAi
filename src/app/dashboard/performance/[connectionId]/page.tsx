@@ -9,6 +9,7 @@ import type {
 } from "@/src/lib/intelligence/sql-explain-core";
 import { Button } from "@/src/components/ui/button";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   AlertTriangle,
   Check,
@@ -80,6 +81,8 @@ export default function SqlPerformancePage({
   const [note, setNote] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useNavLoadingHold(analyzing);
 
   useEffect(() => {
     const el = textareaRef.current;

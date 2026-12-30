@@ -3,6 +3,7 @@
 import { getSessionForConnection } from "../lib/neo4j";
 import { runCustomQuery } from "./db";
 import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 import { quoteIdentifier } from "@/src/lib/security/sql-safety";
 import { redactSecretsFromText } from "@/src/lib/intelligence/privacy-guard";
 
@@ -26,6 +27,13 @@ export async function getDataQualityMetrics(tableName: string, connectionId: str
     const resolved = await resolveAuthorizedConnection(connectionId, userId || null);
     if (!resolved) {
         return { success: false, error: "Unauthorized or connection not found." };
+    }
+    const policy = await getTableRbacPolicy(resolved.id, userId || null, resolved);
+    if (!policy.canAccessTable(tableName, resolved.hostedSchema)) {
+        return {
+            success: false,
+            error: `Access denied: You don't have permission to view data quality metrics for '${tableName}'.`,
+        };
     }
     const safeTable = quoteIdentifier(tableName, resolved.dialect);
     const { session } = await getSessionForConnection(resolved.id);
@@ -185,6 +193,7 @@ export async function getStructuralAnalysis(connectionId: string) {
     if (!resolved) {
         return { success: false, error: "Unauthorized or connection not found." };
     }
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
     const { session } = await getSessionForConnection(resolved.id);
     try {
         const queries: { type: string, query: string }[] = [];
@@ -219,12 +228,15 @@ export async function getStructuralAnalysis(connectionId: string) {
             tx.run(hubsCypher, { connectionId })
         );
 
+        const rawIsolated: string[] = isolatedNodesRes.records[0]?.get('isolated') ?? [];
+        const rawHubs: Array<{ name: string; connections: number }> = hubsRes.records[0]?.get('hubs') ?? [];
+
         return {
             success: true,
             data: {
-                isolated: isolatedNodesRes.records[0].get('isolated'),
-                maxDepth: depthRes.records[0].get('maxDepth')?.toInt() || 0,
-                hubs: hubsRes.records[0].get('hubs'),
+                isolated: policy.restricted ? rawIsolated.filter((t) => policy.canAccessTable(t)) : rawIsolated,
+                maxDepth: depthRes.records[0]?.get('maxDepth')?.toInt?.() || 0,
+                hubs: policy.restricted ? rawHubs.filter((h) => policy.canAccessTable(h.name)) : rawHubs,
                 executedQueries: queries
             }
         };

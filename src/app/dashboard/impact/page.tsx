@@ -3,12 +3,15 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { getUserConnections } from "../../../actions/db";
 import { Loader2 } from "lucide-react";
 
 export default function ImpactRedirect() {
   const router = useRouter();
   const { data: session, isPending: authLoading } = authClient.useSession();
+  const sessionUserId = session?.user?.id ?? null;
+  useNavLoadingHold(true);
 
   useEffect(() => {
     if (authLoading) return;
@@ -20,8 +23,8 @@ export default function ImpactRedirect() {
         return;
       }
 
-      if (session?.user?.id) {
-        const res = await getUserConnections(session.user.id);
+      if (sessionUserId) {
+        const res = await getUserConnections(sessionUserId);
         if (res.success && res.data && res.data.length > 0) {
           const firstConnId = res.data[0].id;
           router.replace(`/dashboard/impact/${encodeURIComponent(firstConnId)}`);
@@ -33,7 +36,7 @@ export default function ImpactRedirect() {
     };
 
     performRedirect();
-  }, [session, authLoading, router]);
+  }, [sessionUserId, authLoading, router]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">

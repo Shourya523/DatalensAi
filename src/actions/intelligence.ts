@@ -14,6 +14,7 @@ import {
   requireWorkspacePermission,
   resolveAuthorizedConnection,
 } from "@/src/lib/security/connections";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 import { loadSnapshotForAgent } from "@/src/lib/intelligence/chat-agent";
 import {
   classifyColumnSemantics,
@@ -431,6 +432,8 @@ export async function getSchemaChangeHistoryAction(connectionId: string): Promis
       };
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+
     const rows = await db
       .select()
       .from(schemaScans)
@@ -444,18 +447,50 @@ export async function getSchemaChangeHistoryAction(connectionId: string): Promis
         connectionName: resolved.name,
         dialect: resolved.dialect,
         isDemo: false,
-        scans: rows.map((r) => ({
-          id: r.id,
-          version: r.version,
-          status: r.status,
-          snapshotHash: r.snapshotHash,
-          tableCount: r.tableCount,
-          columnCount: r.columnCount,
-          relationshipCount: r.relationshipCount,
-          durationMs: r.durationMs,
-          scannedAt: r.scannedAt.toISOString(),
-          diffSummary: (r.diffSummary as SchemaScanDTO["diffSummary"]) ?? null,
-        })),
+        scans: rows.map((r) => {
+          const rawDiff = (r.diffSummary as SchemaScanDTO["diffSummary"]) ?? null;
+          if (!policy.restricted || !rawDiff) {
+            return {
+              id: r.id,
+              version: r.version,
+              status: r.status,
+              snapshotHash: r.snapshotHash,
+              tableCount: r.tableCount,
+              columnCount: r.columnCount,
+              relationshipCount: r.relationshipCount,
+              durationMs: r.durationMs,
+              scannedAt: r.scannedAt.toISOString(),
+              diffSummary: rawDiff,
+            };
+          }
+
+          const addedTables = (rawDiff.addedTables ?? []).filter((t) => policy.canAccessTable(t));
+          const removedTables = (rawDiff.removedTables ?? []).filter((t) => policy.canAccessTable(t));
+          const modifiedTables = (rawDiff.modifiedTables ?? []).filter((mt) =>
+            policy.canAccessTable(mt.name ?? mt.key ?? "", undefined)
+          );
+          const hasChanges =
+            addedTables.length > 0 || removedTables.length > 0 || modifiedTables.length > 0;
+
+          return {
+            id: r.id,
+            version: r.version,
+            status: r.status,
+            snapshotHash: r.snapshotHash,
+            tableCount: policy.allowedTables.length,
+            columnCount: r.columnCount,
+            relationshipCount: r.relationshipCount,
+            durationMs: r.durationMs,
+            scannedAt: r.scannedAt.toISOString(),
+            diffSummary: {
+              ...rawDiff,
+              addedTables,
+              removedTables,
+              modifiedTables,
+              hasChanges,
+            },
+          };
+        }),
       },
     };
   } catch (err: unknown) {
@@ -532,9 +567,21 @@ export async function getIntegrationsStatusAction(connectionId: string): Promise
 
     let qualityHealthScore: number | null = null;
     try {
+      const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
       const snapshot = await loadSnapshotForAgent(resolved);
       if (snapshot) {
-        qualityHealthScore = analyzeSchemaQuality(snapshot).healthScore;
+        const scopedSnap = policy.restricted
+          ? {
+              ...snapshot,
+              tables: snapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+              relationships: snapshot.relationships.filter(
+                (r) =>
+                  policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                  policy.canAccessTable(r.targetTable, r.targetSchema)
+              ),
+            }
+          : snapshot;
+        qualityHealthScore = analyzeSchemaQuality(scopedSnap).healthScore;
       }
     } catch {
       qualityHealthScore = null;
