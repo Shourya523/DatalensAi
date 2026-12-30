@@ -440,6 +440,8 @@ export const getSchemaDocumentation = async (connectionId: string, userId: strin
       return { success: false, error: "Unauthorized or connection not found." };
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, authUserId ?? null, resolved);
+
     const { schemaKnowledge } = await import("../db/schema");
     const docs = await db
       .select({
@@ -451,7 +453,11 @@ export const getSchemaDocumentation = async (connectionId: string, userId: strin
       .where(eq(schemaKnowledge.connectionId, resolved.id))
       .orderBy(schemaKnowledge.entityName);
 
-    return { success: true, data: docs };
+    const visibleDocs = policy.restricted
+      ? docs.filter((d) => policy.canAccessTable(d.tableName))
+      : docs;
+
+    return { success: true, data: visibleDocs };
   } catch (error: any) {
     console.error("Failed to fetch schema documentation:", redactSecretsFromText(String(error?.message || error)));
     return { success: false, error: redactSecretsFromText(error?.message || "Failed to fetch documentation.") };

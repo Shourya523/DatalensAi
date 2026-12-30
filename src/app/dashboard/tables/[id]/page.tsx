@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useState, use, useRef, useCallback } from "react";
 import DashboardLayout from "../../../../components/dashboard/DashboardLayout";
-import { Table2, Eye, Loader2, AlertCircle, Database, ArrowLeft, RefreshCw, Sparkles, Check } from "lucide-react";
+import { Table2, Eye, Loader2, Lock, AlertCircle, Database, ArrowLeft, RefreshCw, Sparkles, Check, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { getConnectionMetadataAction } from "../../../../actions/db";
 import { Button } from "@/src/components/ui/button";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
 import { DocumentationTab } from "@/src/components/dashboard/DocumentationTab";
 import { ChatTab } from "@/src/components/dashboard/ChatTab";
@@ -21,19 +22,25 @@ interface TableInfo {
 const DashboardTables = ({ params }: { params: Promise<{ id: string }> }) => {
   const { id } = use(params);
   const { data: session, isPending: authLoading } = authClient.useSession();
+  const sessionUserId = session?.user?.id ?? null;
 
   const [tables, setTables] = useState<TableInfo[]>([]);
+  const [rbacRestricted, setRbacRestricted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing-tables' | 'syncing-ai' | 'completed'>('idle');
   const [isGeneratingGraph, setIsGeneratingGraph] = useState(false);
+  const loadedKeyRef = useRef<string | null>(null);
 
-  const loadMetadata = async () => {
+  useNavLoadingHold(loading || authLoading || syncStatus !== 'idle' || isGeneratingGraph);
+
+  const loadMetadata = useCallback(async () => {
     if (authLoading) return;
 
     try {
       setLoading(true);
+      setError(null);
       const result = await getConnectionMetadataAction(id);
 
       if (result.success && result.data) {
@@ -53,6 +60,7 @@ const DashboardTables = ({ params }: { params: Promise<{ id: string }> }) => {
           };
         });
 
+        setRbacRestricted(Boolean((result.data as any).rbacRestricted));
         setTables(formattedTables);
       } else {
         setError(result.error || "Failed to fetch schema");
@@ -62,11 +70,15 @@ const DashboardTables = ({ params }: { params: Promise<{ id: string }> }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [authLoading, id]);
 
   useEffect(() => {
+    if (authLoading) return;
+    const key = `${id}::${sessionUserId ?? "anon"}`;
+    if (loadedKeyRef.current === key) return;
+    loadedKeyRef.current = key;
     loadMetadata();
-  }, [id, session, authLoading]);
+  }, [id, sessionUserId, authLoading, loadMetadata]);
 
   const handleCombinedSync = async () => {
     const { toast } = await import("sonner");
@@ -121,11 +133,25 @@ const DashboardTables = ({ params }: { params: Promise<{ id: string }> }) => {
         </Link>
         <div className="flex justify-between items-end flex-wrap gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Database Schema</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight">Database Schema</h1>
+              {rbacRestricted && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  <ShieldCheck className="w-3 h-3" />
+                  RBAC Scoped
+                </span>
+              )}
+            </div>
             <p className="text-sm text-muted-foreground mt-1 text-wrap max-w-md">
               Live inspection for <span className="font-mono text-primary text-xs bg-primary/5 px-1.5 py-0.5 rounded">{id}</span>
-              {!session?.user?.id && <span className="ml-2 text-[10px] bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded border border-amber-500/20 font-bold uppercase tracking-tighter">Guest Mode (Demo)</span>}
+              {!sessionUserId && <span className="ml-2 text-[10px] bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded border border-amber-500/20 font-bold uppercase tracking-tighter">Guest Mode (Demo)</span>}
             </p>
+            {rbacRestricted && tables.length === 0 && !loading && (
+              <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                <Lock className="w-3.5 h-3.5" />
+                No custom dashboard tables have been assigned to your account.
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3">

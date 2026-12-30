@@ -13,6 +13,7 @@ import type {
 } from "@/src/lib/intelligence/semantic-core";
 import { Button } from "@/src/components/ui/button";
 import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   Check,
   ChevronRight,
@@ -72,6 +73,8 @@ export default function SemanticIntelligencePage({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  useNavLoadingHold(loading || Boolean(busyKey));
 
   const load = useCallback(async () => {
     setLoading(true);

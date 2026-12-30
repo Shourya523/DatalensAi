@@ -12,6 +12,7 @@ import {
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -55,6 +56,8 @@ export default function MetricRegistryPage({
   const [impactCol, setImpactCol] = useState("");
   const [impactResult, setImpactResult] = useState<Awaited<ReturnType<typeof analyzeUnifiedImpactAction>>["data"]>(undefined);
   const [checkingImpact, setCheckingImpact] = useState(false);
+
+  useNavLoadingHold(loading || saving || checkingImpact);
 
   const load = useCallback(async () => {
     setLoading(true);

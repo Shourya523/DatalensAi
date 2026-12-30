@@ -248,13 +248,21 @@ export async function listMetricsAction(connectionId: string): Promise<{
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return { success: false, metrics: [], circularPairs: [], duplicateFormulas: [], error: "Unauthorized." };
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
     const rows = await db
       .select()
       .from(metrics)
       .where(eq(metrics.connectionId, resolved.id))
       .orderBy(desc(metrics.updatedAt));
 
-    const dtos = rows.map(toMetricDTO);
+    const dtos = rows
+      .map(toMetricDTO)
+      .filter(
+        (m) =>
+          !policy.restricted ||
+          m.sourceTables.length === 0 ||
+          m.sourceTables.some((t) => policy.canAccessTable(t))
+      );
     const depReport = analyzeMetricDependencies(dtos);
     return {
       success: true,
@@ -405,6 +413,14 @@ export async function analyzeUnifiedImpactAction(
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return { success: false, error: "Unauthorized." };
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(targetTable)) {
+      return {
+        success: false,
+        error: `Access denied: You don't have permission to analyze impact for table '${targetTable}'.`,
+      };
+    }
+
     const tblShort = targetTable.trim().split(".").pop()!.toLowerCase();
     const colLower = targetColumn?.trim().toLowerCase() || "";
     const snapshot = await loadSnapshotForAgent(resolved);
@@ -412,8 +428,11 @@ export async function analyzeUnifiedImpactAction(
     const verifiedDbForeignKeys = (snapshot?.relationships ?? [])
       .filter(
         (r) =>
-          r.targetTable.toLowerCase() === tblShort ||
-          r.sourceTable.toLowerCase() === tblShort
+          (r.targetTable.toLowerCase() === tblShort ||
+            r.sourceTable.toLowerCase() === tblShort) &&
+          (!policy.restricted ||
+            (policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+              policy.canAccessTable(r.targetTable, r.targetSchema)))
       )
       .map((r) => ({
         from: `${r.sourceSchema}.${r.sourceTable}.${r.sourceColumn}`,
@@ -421,7 +440,15 @@ export async function analyzeUnifiedImpactAction(
       }));
 
     const metricRows = await db.select().from(metrics).where(eq(metrics.connectionId, resolved.id));
-    const depReport = analyzeMetricDependencies(metricRows.map(toMetricDTO));
+    const scopedMetricDtos = metricRows
+      .map(toMetricDTO)
+      .filter(
+        (m) =>
+          !policy.restricted ||
+          m.sourceTables.length === 0 ||
+          m.sourceTables.some((t) => policy.canAccessTable(t))
+      );
+    const depReport = analyzeMetricDependencies(scopedMetricDtos);
     const affectedMetrics = (
       colLower ? depReport.affectedByColumn(tblShort, colLower) : depReport.affectedByTable(tblShort)
     ).map((m) => ({
@@ -434,6 +461,7 @@ export async function analyzeUnifiedImpactAction(
     const dashRows = await db.select().from(aiDashboards).where(eq(aiDashboards.connectionId, resolved.id));
     const affectedDashboards: Array<{ id: string; title: string; widgetTitle: string; classification: "verified_datalens" | "inferred" }> = [];
     for (const d of dashRows) {
+      if (policy.restricted && !policy.allowedDashboardIds.includes(d.id)) continue;
       const spec = d.spec as { widgets?: Array<{ title: string; sql?: string; sourceTables?: string[] }> };
       for (const w of spec.widgets ?? []) {
         const tableHit = (w.sourceTables ?? []).some((t) => t.toLowerCase().endsWith(tblShort));
@@ -452,6 +480,7 @@ export async function analyzeUnifiedImpactAction(
     const queryRows = await db.select().from(savedQueries).where(eq(savedQueries.connectionId, resolved.id));
     const affectedQueries = queryRows
       .filter((q) => {
+        if (policy.restricted && !validateSqlTableAccess(q.sql, policy).allowed) return false;
         const lowerSql = q.sql.toLowerCase();
         return lowerSql.includes(tblShort) && (!colLower || lowerSql.includes(colLower));
       })
@@ -459,7 +488,11 @@ export async function analyzeUnifiedImpactAction(
 
     const glossRows = await db.select().from(glossaryTerms).where(eq(glossaryTerms.connectionId, resolved.id));
     const affectedGlossary = glossRows
-      .filter((g) => (g.relatedTables ?? []).some((t) => t.toLowerCase().endsWith(tblShort)))
+      .filter(
+        (g) =>
+          (g.relatedTables ?? []).some((t) => t.toLowerCase().endsWith(tblShort)) &&
+          (!policy.restricted || (g.relatedTables ?? []).every((t) => policy.canAccessTable(t)))
+      )
       .map((g) => ({ id: g.id, term: g.term, classification: "verified_datalens" as const }));
 
     return {

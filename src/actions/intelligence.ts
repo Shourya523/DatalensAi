@@ -120,8 +120,21 @@ export async function getSemanticIntelligenceAction(connectionId: string): Promi
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return { success: false, error: "Unauthorized or connection not found." };
 
-    const snapshot = await loadSnapshotForAgent(resolved);
-    if (!snapshot) return { success: false, error: "Could not load schema metadata." };
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    if (!rawSnapshot) return { success: false, error: "Could not load schema metadata." };
+
+    const snapshot = policy.restricted
+      ? {
+          ...rawSnapshot,
+          tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+          relationships: rawSnapshot.relationships.filter(
+            (r) =>
+              policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+              policy.canAccessTable(r.targetTable, r.targetSchema)
+          ),
+        }
+      : rawSnapshot;
 
     const coverage = computeDocumentationCoverage(snapshot);
     const columnProfiles: Record<string, ColumnSemanticProfile[]> = {};
@@ -163,7 +176,14 @@ export async function getSemanticIntelligenceAction(connectionId: string): Promi
         .from(glossaryTerms)
         .where(eq(glossaryTerms.connectionId, resolved.id))
         .orderBy(desc(glossaryTerms.updatedAt));
-      glossary = rows.map(toGlossaryDTO);
+      glossary = rows
+        .map(toGlossaryDTO)
+        .filter(
+          (g) =>
+            !policy.restricted ||
+            g.relatedTables.length === 0 ||
+            g.relatedTables.some((t) => policy.canAccessTable(t))
+        );
     }
 
     return {
@@ -201,6 +221,13 @@ export async function reviewTableDocumentationAction(input: {
     const resolved = await requireWorkspacePermission(input.connectionId, "approve_docs");
     if (!resolved) {
       return { success: false, error: "Unauthorized or insufficient role to review documentation." };
+    }
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(input.tableName, input.schemaName)) {
+      return {
+        success: false,
+        error: `Access denied: You don't have permission to review documentation for '${input.tableName}'.`,
+      };
     }
 
     const [existing] = await db
@@ -284,13 +311,27 @@ export async function listGlossaryTermsAction(
     if (!resolved) return { success: false, data: [], error: "Unauthorized." };
     if (resolved.isDemo) return { success: true, data: [], isDemo: true };
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
     const rows = await db
       .select()
       .from(glossaryTerms)
       .where(eq(glossaryTerms.connectionId, resolved.id))
       .orderBy(desc(glossaryTerms.updatedAt));
 
-    return { success: true, data: rows.map(toGlossaryDTO), isDemo: false };
+    const visible = rows
+      .map(toGlossaryDTO)
+      .filter((g) => {
+        if (!policy.restricted) return true;
+        if (g.relatedTables.length === 0 && g.mappedColumns.length === 0) return true;
+        const tableHit = g.relatedTables.some((t) => policy.canAccessTable(t));
+        const colHit = g.mappedColumns.some((c) => {
+          const parts = c.split(".");
+          return parts.length >= 2 ? policy.canAccessTable(parts[parts.length - 2]) : false;
+        });
+        return tableHit || colHit;
+      });
+
+    return { success: true, data: visible, isDemo: false };
   } catch (err: unknown) {
     return {
       success: false,

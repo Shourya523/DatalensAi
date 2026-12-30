@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import DashboardLayout from "../../../components/dashboard/DashboardLayout";
 import { 
   Database, 
@@ -20,6 +20,7 @@ import { getUserConnections, deleteConnection, updateConnectionName } from "../.
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Card } from "@/src/components/ui/card";
 import {
   DropdownMenu,
@@ -37,12 +38,16 @@ import {
 } from "@/src/components/ui/dialog";
 
 export default function ConnectionsPage() {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: authLoading } = authClient.useSession();
+  const sessionUserId = session?.user?.id ?? null;
   const [connections, setConnections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [renameDialog, setRenameDialog] = useState({ isOpen: false, id: "", name: "" });
   const [isRenaming, setIsRenaming] = useState(false);
+  const loadedUserRef = useRef<string | null | undefined>(undefined);
+
+  useNavLoadingHold(loading || authLoading || isRenaming);
 
   const DEMO_CONNECTION = {
     id: "demo-neon-db",
@@ -51,12 +56,12 @@ export default function ConnectionsPage() {
     isDemo: true
   };
 
-  const fetchConnections = async () => {
+  const fetchConnections = async (userId: string | null) => {
     setLoading(true);
     let userConns: any[] = [];
     
-    if (session?.user?.id) {
-      const result = await getUserConnections(session.user.id);
+    if (userId) {
+      const result = await getUserConnections(userId);
       if (result.success) {
         userConns = result.data || [];
       }
@@ -68,8 +73,12 @@ export default function ConnectionsPage() {
   };
 
   useEffect(() => {
-    fetchConnections();
-  }, [session]);
+    if (authLoading) return;
+    if (loadedUserRef.current === sessionUserId) return;
+    loadedUserRef.current = sessionUserId;
+    fetchConnections(sessionUserId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, sessionUserId]);
 
   const handleDelete = async (id: string) => {
     if (!session?.user?.id) return;

@@ -11,6 +11,7 @@ import {
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   BookOpen,
   CheckCircle2,
@@ -47,6 +48,8 @@ export default function BusinessGlossaryPage({
   const [formula, setFormula] = useState("");
   const [owner, setOwner] = useState("");
   const [status, setStatus] = useState<"approved" | "draft">("approved");
+
+  useNavLoadingHold(loading || saving);
 
   const load = useCallback(async () => {
     setLoading(true);

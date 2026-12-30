@@ -22,6 +22,7 @@ import {
   retrieveDatabaseContext,
 } from "@/src/lib/intelligence/retrieval";
 import { validateSqlAgainstSnapshot } from "@/src/lib/intelligence/sql-validator";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
@@ -245,8 +246,12 @@ export async function getOrGenerateBusinessReport(connectionId: string, _userId:
     if (!resolved) {
       return { success: false, error: "Unauthorized or connection not found." };
     }
-    const snapshot = await loadStoredSnapshot(resolved.id);
-    if (!snapshot || snapshot.tables.length === 0) {
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadStoredSnapshot(resolved.id);
+    if (!rawSnapshot || rawSnapshot.tables.length === 0) {
+      if (policy.restricted) {
+        return { success: false, error: "No accessible metadata found for your RBAC group." };
+      }
       // Serve cached legacy report if canonical snapshot isn't populated yet
       const [cached] = await db
         .select()
@@ -268,30 +273,67 @@ export async function getOrGenerateBusinessReport(connectionId: string, _userId:
       return { success: false, error: "No metadata found. Please scan/sync tables first." };
     }
 
+    const scopedTables = policy.restricted
+      ? rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema))
+      : rawSnapshot.tables;
+
+    if (policy.restricted && scopedTables.length === 0) {
+      return {
+        success: false,
+        error: "Access restricted: No custom dashboard tables have been assigned to your account.",
+      };
+    }
+
+    const scopedRels = policy.restricted
+      ? rawSnapshot.relationships.filter(
+          (r) =>
+            policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+            policy.canAccessTable(r.targetTable, r.targetSchema)
+        )
+      : rawSnapshot.relationships;
+
+    const snapshot = policy.restricted
+      ? {
+          ...rawSnapshot,
+          tables: scopedTables,
+          relationships: scopedRels,
+          stats: {
+            ...rawSnapshot.stats,
+            tableCount: scopedTables.filter((t) => t.type !== "view").length,
+            viewCount: scopedTables.filter((t) => t.type === "view").length,
+            columnCount: scopedTables.reduce((sum, t) => sum + t.columns.length, 0),
+            relationshipCount: scopedRels.length,
+            totalEstimatedRows: scopedTables.reduce((sum, t) => sum + (t.rowCount ?? 0), 0),
+          },
+        }
+      : rawSnapshot;
+
     // 1. Deterministic evidence-backed quality audit (zero LLM hallucination)
     const qualityReport = analyzeSchemaQuality(snapshot);
 
-    // Persist deterministic findings cleanly for this connection
-    try {
-      await db.delete(qualityFindings).where(eq(qualityFindings.connectionId, connectionId));
-      if (qualityReport.findings.length > 0) {
-        await db.insert(qualityFindings).values(
-          qualityReport.findings.map((f) => ({
-            connectionId,
-            ruleCode: f.ruleCode,
-            severity: f.severity,
-            schemaName: f.schemaName,
-            tableName: f.tableName,
-            columnName: f.columnName,
-            title: f.title,
-            evidence: f.evidence,
-            remediation: f.remediation,
-            status: "open",
-          }))
-        );
+    // Persist deterministic findings only for unrestricted workspace views
+    if (!policy.restricted) {
+      try {
+        await db.delete(qualityFindings).where(eq(qualityFindings.connectionId, connectionId));
+        if (qualityReport.findings.length > 0) {
+          await db.insert(qualityFindings).values(
+            qualityReport.findings.map((f) => ({
+              connectionId,
+              ruleCode: f.ruleCode,
+              severity: f.severity,
+              schemaName: f.schemaName,
+              tableName: f.tableName,
+              columnName: f.columnName,
+              title: f.title,
+              evidence: f.evidence,
+              remediation: f.remediation,
+              status: "open",
+            }))
+          );
+        }
+      } catch {
+        // Best-effort persistence
       }
-    } catch {
-      // Best-effort persistence
     }
 
     // 2. Ask Gemini ONLY for concise executive narrative (domain + overview + recommendations)
@@ -375,18 +417,20 @@ Do NOT invent quality issues. Return strict JSON only:
       })),
     };
 
-    await db
-      .insert(schemaKnowledge)
-      .values({
-        connectionId,
-        entityName: "__business_report__",
-        markdownContent: JSON.stringify(report),
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [schemaKnowledge.connectionId, schemaKnowledge.entityName],
-        set: { markdownContent: JSON.stringify(report), updatedAt: new Date() },
-      });
+    if (!policy.restricted) {
+      await db
+        .insert(schemaKnowledge)
+        .values({
+          connectionId,
+          entityName: "__business_report__",
+          markdownContent: JSON.stringify(report),
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [schemaKnowledge.connectionId, schemaKnowledge.entityName],
+          set: { markdownContent: JSON.stringify(report), updatedAt: new Date() },
+        });
+    }
 
     return { success: true, data: report };
   } catch (error: unknown) {

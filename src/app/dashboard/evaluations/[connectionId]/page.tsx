@@ -9,6 +9,7 @@ import {
 } from "@/src/actions/enterprise";
 import { Button } from "@/src/components/ui/button";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { CheckCircle2, Loader2, Play, XCircle } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { toast } from "sonner";
@@ -25,6 +26,8 @@ export default function AiEvaluationsPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+
+  useNavLoadingHold(loading || running);
 
   const load = useCallback(async () => {
     setLoading(true);

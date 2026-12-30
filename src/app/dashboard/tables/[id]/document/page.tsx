@@ -8,6 +8,7 @@ import { getOrGenerateBusinessReport } from "@/src/actions/rag";
 import { Button } from "@/src/components/ui/button";
 import NextLink from "next/link";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 
 interface QualityIssue {
     severity: "critical" | "warning";
@@ -228,6 +229,10 @@ export default function DocumentPortalPage({ params }: { params: Promise<{ id: s
     const [searchQuery, setSearchQuery] = useState("");
     const [activeTable, setActiveTable] = useState("");
     const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
+    const sessionUserId = session?.user?.id ?? null;
+    const loadedKeyRef = useRef<string | null>(null);
+
+    useNavLoadingHold(loading || authLoading);
 
     const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -283,10 +288,14 @@ export default function DocumentPortalPage({ params }: { params: Promise<{ id: s
 
     useEffect(() => {
         if (authLoading) return;
+        const key = `${id}::${sessionUserId ?? "anon"}`;
+        if (loadedKeyRef.current === key) return;
+        loadedKeyRef.current = key;
+
         async function loadData() {
             setLoading(true);
             try {
-                const userId = session?.user?.id || "";
+                const userId = sessionUserId || "";
                 const [docsRes, reportRes] = await Promise.all([
                     getSchemaDocumentation(id, userId),
                     getOrGenerateBusinessReport(id, userId)
@@ -306,7 +315,7 @@ export default function DocumentPortalPage({ params }: { params: Promise<{ id: s
             }
         }
         loadData();
-    }, [id, session, authLoading]);
+    }, [id, sessionUserId, authLoading]);
 
     const scrollToSection = (sectionId: string, tableName: string) => {
         setActiveTable(tableName);

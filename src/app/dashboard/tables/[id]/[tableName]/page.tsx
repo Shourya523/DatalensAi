@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useState, use, useRef } from "react";
 import DashboardLayout from "../../../../../components/dashboard/DashboardLayout";
 import { getConnectionTableDetailsAction, getConnectionTableRowsAction } from "../../../../../actions/db";
-import { ArrowLeft, Loader2, Table2, Database, ChevronDown, AlertCircle } from "lucide-react";
+import { ArrowLeft, Loader2, Table2, Database, ChevronDown, AlertCircle, Lock } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "../../../../../components/ui/badge";
 import { Button } from "../../../../../components/ui/button";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 
 export default function TableDetailPage({ params }: { params: Promise<{ id: string; tableName: string }> }) {
   const { id, tableName } = use(params);
   const { data: session, isPending: authLoading } = authClient.useSession();
+  const sessionUserId = session?.user?.id ?? null;
 
   const [columns, setColumns] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
@@ -19,21 +21,38 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const [loading, setLoading] = useState(true);
   const [loadingRows, setLoadingRows] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restricted, setRestricted] = useState(false);
+  const loadedKeyRef = useRef<string | null>(null);
+
+  useNavLoadingHold(loading || authLoading || loadingRows);
 
   useEffect(() => {
-    async function initLoad() {
-      if (authLoading) return;
-      if (!tableName) return;
+    if (authLoading || !tableName) return;
+    const key = `${id}::${tableName}::${sessionUserId ?? "anon"}`;
+    if (loadedKeyRef.current === key) return;
+    loadedKeyRef.current = key;
 
+    async function initLoad() {
+      setLoading(true);
+      setError(null);
+      setRestricted(false);
       try {
-        // Load Schema Definition (server-side credentials)
         const colResult = await getConnectionTableDetailsAction(id, tableName);
+        if ((colResult as any).restricted) {
+          setRestricted(true);
+          setError(colResult.error || "You don't have access to this table.");
+          return;
+        }
         if (colResult.success && colResult.data) {
           setColumns(colResult.data);
         }
 
-        // Load Initial Data Preview
         const rowResult = await getConnectionTableRowsAction(id, tableName, 1);
+        if ((rowResult as any).restricted) {
+          setRestricted(true);
+          setError(rowResult.error || "You don't have access to this table.");
+          return;
+        }
         if (rowResult.success && rowResult.data) {
           setRows(rowResult.data);
           setPage(2);
@@ -47,7 +66,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
       }
     }
     initLoad();
-  }, [id, tableName, session, authLoading]);
+  }, [id, tableName, sessionUserId, authLoading]);
 
   const fetchNextPage = async () => {
     setLoadingRows(true);
@@ -96,9 +115,18 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {error ? (
-        <div className="flex items-center gap-3 p-6 bg-destructive/10 border border-destructive/20 rounded-xl text-destructive">
-          <AlertCircle className="w-5 h-5" />
-          <p className="text-sm font-medium">{error}</p>
+        <div
+          className={`flex items-center gap-3 p-6 rounded-xl border ${
+            restricted
+              ? "bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-400"
+              : "bg-destructive/10 border-destructive/20 text-destructive"
+          }`}
+        >
+          {restricted ? <Lock className="w-5 h-5 shrink-0" /> : <AlertCircle className="w-5 h-5 shrink-0" />}
+          <div>
+            <p className="text-sm font-semibold">{restricted ? "Access Restricted" : "Error"}</p>
+            <p className="text-xs opacity-90 mt-0.5">{error}</p>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-8">
