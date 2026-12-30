@@ -6,6 +6,7 @@ import { useState, useEffect, use } from "react";
 import { Loader2, Database, ChevronRight, Table2, Key, Link as LinkIcon } from "lucide-react";
 import { InfoTip } from "../../../../components/ui/info-tip";
 import { getConnectionMetadataAction } from "../../../../actions/db";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 
 const ChatPage = ({ params }: { params: Promise<{ connectionId: string }> }) => {
   const { connectionId } = use(params);
@@ -26,6 +27,8 @@ const ChatPage = ({ params }: { params: Promise<{ connectionId: string }> }) => 
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [expandedTable, setExpandedTable] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+
+  useNavLoadingHold(schemaLoading);
 
   useEffect(() => {
     const loadSchema = async () => {

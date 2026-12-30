@@ -13,6 +13,7 @@ import {
   getWorkspacePlanLimits,
 } from "@/src/lib/security/entitlements";
 import { validateReadOnlySql } from "@/src/lib/security/sql-safety";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 import { invalidateConnectionCache } from "@/src/lib/cache/cache";
 import { loadSnapshotForAgent } from "@/src/lib/intelligence/chat-agent";
 import {
@@ -74,8 +75,21 @@ export async function getDashboardTemplatesAction(connectionId: string): Promise
     if (!resolved) {
       return { success: false, templates: [], error: "Unauthorized or connection not found." };
     }
-    const snapshot = await loadSnapshotForAgent(resolved);
-    const templates = snapshot ? recommendTemplatesForSnapshot(snapshot) : [];
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    const snapshot =
+      rawSnapshot && policy.restricted
+        ? {
+            ...rawSnapshot,
+            tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: rawSnapshot.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : rawSnapshot;
+    const templates = snapshot && snapshot.tables.length > 0 ? recommendTemplatesForSnapshot(snapshot) : [];
     return {
       success: true,
       templates,
@@ -109,9 +123,22 @@ export async function createDashboardFromTemplateAction(
       return { success: false, error: quota.reason };
     }
 
-    const snapshot = await loadSnapshotForAgent(resolved);
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    const snapshot =
+      rawSnapshot && policy.restricted
+        ? {
+            ...rawSnapshot,
+            tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: rawSnapshot.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : rawSnapshot;
     if (!snapshot || snapshot.tables.length === 0) {
-      return { success: false, error: "No schema metadata found. Scan this database first." };
+      return { success: false, error: "No accessible schema metadata found for your workspace permissions." };
     }
 
     const spec = buildDashboardFromTemplate(snapshot, templateId);

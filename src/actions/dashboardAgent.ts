@@ -11,6 +11,7 @@ import {
 } from "@/src/lib/security/connections";
 import { ensureRbacSchema } from "@/src/lib/security/rbac-schema";
 import { getAssignedCustomDashboardIdsForUser } from "./customDashboards";
+import { getTableRbacPolicy, validateSqlTableAccess } from "@/src/lib/security/tableRbac";
 import {
   DEFAULT_QUERY_TIMEOUT_MS,
   enforceRowLimit,
@@ -766,6 +767,16 @@ export async function executeWidgetQueryAction(
       }
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rbacCheck = validateSqlTableAccess(validation.normalizedSql, policy);
+    if (!rbacCheck.allowed) {
+      return {
+        success: false,
+        rows: [],
+        error: `Access denied: Your RBAC group does not grant permission to query table(s): ${rbacCheck.blockedTables.join(", ")}`,
+      };
+    }
+
     const safeSql = enforceRowLimit(validation.normalizedSql, 250, resolved.dialect);
     let rows: Record<string, unknown>[] = [];
 
@@ -886,6 +897,16 @@ export async function executeInlineChatSqlAction(
       if (!schemaCheck.valid) {
         return { success: false, rows: [], error: `Blocked: ${schemaCheck.reason}` };
       }
+    }
+
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rbacCheck = validateSqlTableAccess(validation.normalizedSql, policy);
+    if (!rbacCheck.allowed) {
+      return {
+        success: false,
+        rows: [],
+        error: `Access denied: Your RBAC group does not grant permission to run SQL on table(s): ${rbacCheck.blockedTables.join(", ")}`,
+      };
     }
 
     const safeSql = enforceRowLimit(validation.normalizedSql, 50, resolved.dialect);

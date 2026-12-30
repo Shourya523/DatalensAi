@@ -36,6 +36,7 @@ import { authClient } from "@/src/components/landing/auth";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { cn } from "@/src/lib/utils";
 import { toast } from "sonner";
 import {
@@ -181,6 +182,8 @@ export default function TeamCollaborationPage({
   const [tab, setTab] = useState<TeamTab>("comments");
   const hasInitializedTab = useRef(false);
   const [loading, setLoading] = useState(true);
+
+  useNavLoadingHold(loading);
   const [data, setData] = useState<
     Awaited<ReturnType<typeof getWorkspaceCollaborationAction>>["data"]
   >(undefined);

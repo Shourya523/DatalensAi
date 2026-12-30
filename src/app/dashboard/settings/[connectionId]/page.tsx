@@ -51,6 +51,7 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 
 const DEMO_ID = "demo-neon-db";
 
@@ -81,6 +82,8 @@ export default function ConnectionSettingsPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<ConnectionSettingsDTO | null>(null);
+
+  useNavLoadingHold(loading);
 
   // User profile & account settings state
   const [profile, setProfile] = useState<UserProfileSettingsDTO | null>(null);

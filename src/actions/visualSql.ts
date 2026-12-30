@@ -13,6 +13,7 @@ import {
   resolveAuthorizedConnection,
 } from "@/src/lib/security/connections";
 import { loadSnapshotForAgent } from "@/src/lib/intelligence/chat-agent";
+import { getTableRbacPolicy, validateSqlTableAccess } from "@/src/lib/security/tableRbac";
 import { assertNoRowLevelData, generateStructuredJson } from "@/src/lib/intelligence/ai";
 import { redactSecretsFromText } from "@/src/lib/intelligence/privacy-guard";
 import { getCachedValue, setCachedValue } from "@/src/lib/cache/cache";
@@ -60,11 +61,16 @@ export async function getVisualStudioContextAction(connectionId: string): Promis
     }
 
     const userId = await getCurrentSessionUserId();
+    const policy = await getTableRbacPolicy(resolved.id, userId, resolved);
+    const scopeKey = policy.restricted
+      ? `meta:${policy.allowedDashboardIds.slice().sort().join(",") || "none"}`
+      : "meta:all";
+
     const cachedMeta = await getCachedValue<Omit<VisualStudioContext, "savedQueries">>(
       resolved.userId,
       resolved.id,
       "visual_studio",
-      "meta",
+      scopeKey,
       300
     );
 
@@ -72,19 +78,34 @@ export async function getVisualStudioContextAction(connectionId: string): Promis
       const savedRes = userId
         ? await listSavedQueries(userId, resolved.id)
         : { success: true, data: [] as SavedQuery[] };
+      const savedQueries = policy.restricted
+        ? (savedRes.data ?? []).filter((sq) => validateSqlTableAccess(sq.sql, policy).allowed)
+        : savedRes.data ?? [];
       return {
         success: true,
-        data: { ...cachedMeta.data, savedQueries: savedRes.data ?? [] },
+        data: { ...cachedMeta.data, savedQueries },
       };
     }
 
-    const snapshot = await loadSnapshotForAgent(resolved);
-    if (!snapshot) {
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    if (!rawSnapshot) {
       return {
         success: false,
         error: "Schema metadata could not be loaded for this connection. Try rescanning first.",
       };
     }
+
+    const snapshot: DatabaseSnapshot = policy.restricted
+      ? {
+          ...rawSnapshot,
+          tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+          relationships: rawSnapshot.relationships.filter(
+            (r) =>
+              policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+              policy.canAccessTable(r.targetTable, r.targetSchema)
+          ),
+        }
+      : rawSnapshot;
 
     let domain = "General";
     let hasApproved = false;
@@ -130,13 +151,17 @@ export async function getVisualStudioContextAction(connectionId: string): Promis
     };
 
     const [, savedRes] = await Promise.all([
-      setCachedValue(resolved.userId, resolved.id, "visual_studio", "meta", metaPayload, 300),
+      setCachedValue(resolved.userId, resolved.id, "visual_studio", scopeKey, metaPayload, 300),
       userId ? listSavedQueries(userId, resolved.id) : Promise.resolve({ success: true, data: [] as SavedQuery[] }),
     ]);
 
+    const savedQueries = policy.restricted
+      ? (savedRes.data ?? []).filter((sq) => validateSqlTableAccess(sq.sql, policy).allowed)
+      : savedRes.data ?? [];
+
     return {
       success: true,
-      data: { ...metaPayload, savedQueries: savedRes.data ?? [] },
+      data: { ...metaPayload, savedQueries },
     };
   } catch (err: unknown) {
     return {
@@ -185,13 +210,35 @@ export async function executeVisualQueryAction(
       };
     }
 
-    const snapshot = await loadSnapshotForAgent(resolved);
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    const snapshot =
+      rawSnapshot && policy.restricted
+        ? {
+            ...rawSnapshot,
+            tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: rawSnapshot.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : rawSnapshot;
     const maxRows = Math.min(1000, Math.max(1, options.maxRows ?? 200));
     const validation = validateSqlAgainstSnapshot(sqlText, snapshot, resolved.dialect, maxRows);
     if (!validation.valid) {
       return {
         success: false,
         error: validation.errors.join(" "),
+        warnings: validation.warnings,
+      };
+    }
+
+    const rbacCheck = validateSqlTableAccess(validation.safeSql, policy);
+    if (!rbacCheck.allowed) {
+      return {
+        success: false,
+        error: `Access denied: Your RBAC group cannot query table(s): ${rbacCheck.blockedTables.join(", ")}`,
         warnings: validation.warnings,
       };
     }
@@ -319,9 +366,29 @@ export async function aiBuildVisualQueryAction(
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return { success: false, error: "Unauthorized or connection not found." };
 
-    const snapshot = await loadSnapshotForAgent(resolved);
-    if (!snapshot || snapshot.tables.length === 0) {
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadSnapshotForAgent(resolved);
+    if (!rawSnapshot || rawSnapshot.tables.length === 0) {
       return { success: false, error: "No schema metadata available for AI query building." };
+    }
+
+    const snapshot: DatabaseSnapshot = policy.restricted
+      ? {
+          ...rawSnapshot,
+          tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+          relationships: rawSnapshot.relationships.filter(
+            (r) =>
+              policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+              policy.canAccessTable(r.targetTable, r.targetSchema)
+          ),
+        }
+      : rawSnapshot;
+
+    if (snapshot.tables.length === 0) {
+      return {
+        success: false,
+        error: "Access restricted: No custom dashboard tables are assigned to your account.",
+      };
     }
 
     let understanding: DatabaseUnderstanding | null = null;

@@ -6,6 +6,7 @@ import { schemaKnowledge, schemaDocImages } from "../db/schema";
 import { eq, and, inArray, asc } from "drizzle-orm";
 import { getEntitySchemaContext } from "./graphQueries";
 import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 import {
   indexKnowledgeForConnection,
   retrieveDatabaseContext,
@@ -79,19 +80,30 @@ export async function chatWithSchema(
       return { success: false, error: "Unauthorized or connection not found." };
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+
     // Hybrid RAG: pgvector cosine + BM25 keyword + RRF + 1-hop relationship expansion
     // STRICTLY metadata-only — zero row-level values ever retrieved or sent to AI.
     const retrieval = await retrieveDatabaseContext(query, resolved.id, {
       topK: 12,
       expandHops: 1,
+      policy,
     });
 
     if (!retrieval.contextString) {
       return {
         success: false,
-        error: "No schema metadata indexed yet for this connection. Click 'SYNC ALL' first.",
+        error: policy.restricted
+          ? "Access restricted: No schema metadata is available for your assigned RBAC tables."
+          : "No schema metadata indexed yet for this connection. Click 'SYNC ALL' first.",
       };
     }
+
+    const rbacRule = policy.restricted
+      ? `\n6. TABLE RBAC SCOPE: You ONLY have access to these tables: ${
+          policy.allowedTables.length > 0 ? policy.allowedTables.join(", ") : "NONE"
+        }. If asked about any other table, clearly state the user lacks RBAC access to it.`
+      : "";
 
     const systemPrompt = `You are DataLens AI, a trustworthy database intelligence assistant.
 
@@ -100,7 +112,7 @@ STRICT GROUNDING & PRIVACY RULES:
 2. Reference exact schema, table, and column names.
 3. Explicitly distinguish verified database facts (keys, types, constraints, foreign keys) from AI-inferred descriptions or user-confirmed definitions.
 4. NEVER invent tables, columns, relationships, or sample row values. If the context does not contain enough information, state that clearly.
-5. Keep answers structured, concise, and helpful for follow-up questions.
+5. Keep answers structured, concise, and helpful for follow-up questions.${rbacRule}
 
 ${retrieval.contextString}`;
 

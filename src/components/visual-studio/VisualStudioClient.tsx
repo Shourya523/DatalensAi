@@ -72,6 +72,7 @@ import {
 } from "@/src/actions/customDashboards";
 import type { ChartType } from "@/src/lib/intelligence/dashboard-types";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   areTypesCompatible,
   compileVisualQueryToSql,
@@ -196,6 +197,8 @@ function VisualStudioInner({ connectionId }: { connectionId: string }) {
   const [pinningQuery, setPinningQuery] = useState(false);
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
+
+  useNavLoadingHold(loading || executing || aiLoading || savingQuery || pinningQuery);
 
   useEffect(() => {
     let active = true;

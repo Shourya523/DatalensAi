@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/src/db";
 import { glossaryTerms } from "@/src/db/schema";
 import type { ResolvedConnection } from "@/src/lib/security/connections";
+import { validateSqlTableAccess, type TableRbacPolicy } from "@/src/lib/security/tableRbac";
 import { assertNoRowLevelData } from "./ai";
 import { loadStoredSnapshot } from "./persistence";
 import { analyzeSchemaQuality } from "./quality-core";
@@ -39,11 +40,37 @@ export async function loadSnapshotForAgent(
  * Creates strictly metadata-only AI SDK v6 tools bound to the already-authorized connection.
  * The model cannot switch connections or read raw rows through any tool.
  */
-export function createChatAgentTools(resolved: ResolvedConnection) {
+export function createChatAgentTools(
+  resolved: ResolvedConnection,
+  policy?: TableRbacPolicy
+) {
   let cachedSnapshot: DatabaseSnapshot | null = null;
   const getSnapshot = async () => {
     if (!cachedSnapshot) {
-      cachedSnapshot = await loadSnapshotForAgent(resolved);
+      const raw = await loadSnapshotForAgent(resolved);
+      if (raw && policy?.restricted) {
+        const scopedTables = raw.tables.filter((t) => policy.canAccessTable(t.name, t.schema));
+        const scopedRels = raw.relationships.filter(
+          (r) =>
+            policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+            policy.canAccessTable(r.targetTable, r.targetSchema)
+        );
+        cachedSnapshot = {
+          ...raw,
+          tables: scopedTables,
+          relationships: scopedRels,
+          stats: {
+            ...raw.stats,
+            tableCount: scopedTables.filter((t) => t.type !== "view").length,
+            viewCount: scopedTables.filter((t) => t.type === "view").length,
+            columnCount: scopedTables.reduce((sum, t) => sum + t.columns.length, 0),
+            relationshipCount: scopedRels.length,
+            totalEstimatedRows: scopedTables.reduce((sum, t) => sum + (t.rowCount ?? 0), 0),
+          },
+        };
+      } else {
+        cachedSnapshot = raw;
+      }
     }
     return cachedSnapshot;
   };
@@ -94,6 +121,7 @@ export function createChatAgentTools(resolved: ResolvedConnection) {
         const result = await retrieveDatabaseContext(query, resolved.id, {
           topK: topK ?? 10,
           expandHops: 1,
+          policy,
         });
 
         // Fallback search over live snapshot if nothing is persisted yet (e.g. demo or unsynced DB)
@@ -150,13 +178,21 @@ export function createChatAgentTools(resolved: ResolvedConnection) {
         })
       ),
       execute: async ({ tableName, schemaName }) => {
-        const snapshot = await getSnapshot();
-        if (!snapshot) return { success: false, error: "Schema metadata unavailable." };
-
         const cleaned = tableName.trim();
         const [maybeSchema, maybeName] = cleaned.includes(".")
           ? cleaned.split(".", 2)
           : [schemaName, cleaned];
+
+        if (policy?.restricted && !policy.canAccessTable(maybeName, maybeSchema)) {
+          return {
+            success: false,
+            restricted: true,
+            error: `Access denied: You don't have permission to inspect table "${cleaned}" under your RBAC group.`,
+          };
+        }
+
+        const snapshot = await getSnapshot();
+        if (!snapshot) return { success: false, error: "Schema metadata unavailable." };
 
         const table = snapshot.tables.find(
           (t) =>
@@ -240,6 +276,16 @@ export function createChatAgentTools(resolved: ResolvedConnection) {
         })
       ),
       execute: async ({ sourceTable, targetTable }) => {
+        if (
+          policy?.restricted &&
+          (!policy.canAccessTable(sourceTable) || !policy.canAccessTable(targetTable))
+        ) {
+          return {
+            success: false,
+            restricted: true,
+            error: "Access denied: Your RBAC group does not grant access to one or more requested tables.",
+          };
+        }
         const snapshot = await getSnapshot();
         if (!snapshot) return { success: false, error: "Schema metadata unavailable." };
 
@@ -298,6 +344,21 @@ export function createChatAgentTools(resolved: ResolvedConnection) {
         })
       ),
       execute: async ({ sql }) => {
+        if (policy?.restricted) {
+          const tableCheck = validateSqlTableAccess(sql, policy);
+          if (!tableCheck.allowed) {
+            return {
+              success: true,
+              valid: false,
+              errors: [
+                `RBAC Access Denied: You do not have permission to query table(s): ${tableCheck.blockedTables.join(", ")}`,
+              ],
+              warnings: [],
+              safeSql: sql,
+              executed: false,
+            };
+          }
+        }
         const snapshot = await getSnapshot();
         const validation = validateSqlAgainstSnapshot(sql, snapshot, resolved.dialect, 100);
         return {

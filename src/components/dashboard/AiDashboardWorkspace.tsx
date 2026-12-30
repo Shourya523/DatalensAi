@@ -82,6 +82,7 @@ import {
 } from "./EditableDashboardSections";
 import { WidgetConfigDrawer, type WidgetConfigPatch } from "./WidgetConfigDrawer";
 import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/lib/utils";
 import { toast } from "sonner";
@@ -117,6 +118,8 @@ export function AiDashboardWorkspace({
   const [widgetResults, setWidgetResults] = useState<Record<string, WidgetExecutionResult>>({});
   const [batchLoading, setBatchLoading] = useState(true);
   const [editMode, setEditMode] = useState(false);
+
+  useNavLoadingHold(loading || batchLoading || rebuilding || generating);
   const [savingLayout, setSavingLayout] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
   const [architectOpen, setArchitectOpen] = useState(false);

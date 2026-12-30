@@ -15,6 +15,7 @@ import { classifyQueryIntent } from "@/src/lib/intelligence/intent-core";
 import { redactSecretsFromText } from "@/src/lib/intelligence/privacy-guard";
 import { matchGlossaryTerms } from "@/src/lib/intelligence/semantic-core";
 import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 function extractLatestUserText(messages: unknown[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
       process.env.GOOGLE_GENERATIVE_AI_API_KEY = process.env.GEMINI_API_KEY;
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, resolved.userId, resolved);
     const latestQuery = extractLatestUserText(messages);
     const intent = classifyQueryIntent(latestQuery);
 
@@ -68,9 +70,15 @@ export async function POST(req: Request) {
           .select()
           .from(glossaryTerms)
           .where(eq(glossaryTerms.connectionId, resolved.id));
+        const accessibleTerms = policy.restricted
+          ? dbTerms.filter((t) => {
+              const rels = Array.isArray(t.relatedTables) ? t.relatedTables : [];
+              return rels.length === 0 || rels.some((tbl) => policy.canAccessTable(tbl));
+            })
+          : dbTerms;
         const matched = matchGlossaryTerms(
           latestQuery,
-          dbTerms.map((t) => ({
+          accessibleTerms.map((t) => ({
             id: t.id,
             term: t.term,
             definition: t.definition,
@@ -119,11 +127,20 @@ export async function POST(req: Request) {
                 t.name.toLowerCase() === cleaned
             );
             if (!matched) continue;
+            if (policy.restricted && !policy.canAccessTable(matched.name, matched.schema)) {
+              continue;
+            }
             const outgoing = snapshot.relationships.filter(
-              (r) => r.sourceSchema === matched.schema && r.sourceTable === matched.name
+              (r) =>
+                r.sourceSchema === matched.schema &&
+                r.sourceTable === matched.name &&
+                (!policy.restricted || policy.canAccessTable(r.targetTable, r.targetSchema))
             );
             const incoming = snapshot.relationships.filter(
-              (r) => r.targetSchema === matched.schema && r.targetTable === matched.name
+              (r) =>
+                r.targetSchema === matched.schema &&
+                r.targetTable === matched.name &&
+                (!policy.restricted || policy.canAccessTable(r.sourceTable, r.sourceSchema))
             );
             const tableMeta = {
               table: `${matched.schema}.${matched.name}`,
@@ -158,15 +175,21 @@ export async function POST(req: Request) {
       }
     }
 
+    const rbacGuidance = policy.restricted
+      ? `\n\nSTRICT TABLE RBAC POLICY: This user ONLY has access to the following tables: ${
+          policy.allowedTables.length > 0 ? policy.allowedTables.join(", ") : "NONE"
+        }. You MUST NEVER reveal schemas, columns, relationships, or generate SQL for any table outside this list. If the user asks about any other table or topic requiring restricted tables, refuse politely stating they don't have RBAC access to those tables.`
+      : "";
+
     const routingGuidance = `\n\nDETECTED QUERY INTENT: \`${intent.intent}\` (confidence: ${Math.round(
       intent.confidence * 100
-    )}%). Prefer these tools first to minimize unnecessary calls: ${intent.recommendedTools.join(", ")}.${glossaryContext}${pinnedTablesContext}`;
+    )}%). Prefer these tools first to minimize unnecessary calls: ${intent.recommendedTools.join(", ")}.${rbacGuidance}${glossaryContext}${pinnedTablesContext}`;
 
     const result = streamText({
       model: google(getPrimaryGeminiModel()),
       system: buildChatAgentSystemPrompt(resolved) + routingGuidance,
       messages: await convertToModelMessages(messages),
-      tools: createChatAgentTools(resolved),
+      tools: createChatAgentTools(resolved, policy),
       stopWhen: stepCountIs(8),
       temperature: 0.2,
     });

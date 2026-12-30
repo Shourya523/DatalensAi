@@ -38,6 +38,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/src/components/ui/pop
 import { checkEmbeddingStatus, embedDocumentationData } from "@/src/actions/chat";
 import { getConnectionMetadataAction } from "@/src/actions/db";
 import { executeInlineChatSqlAction } from "@/src/actions/dashboardAgent";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
 
 const STARTER_PROMPTS = [
@@ -405,6 +406,7 @@ export function ChatTab({
   });
 
   const isBusy = status === "submitted" || status === "streaming";
+  useNavLoadingHold(isSyncingIndex);
 
   // Check vector index status
   const refreshIndexStatus = async () => {

@@ -22,7 +22,7 @@ import {
   retrieveDatabaseContext,
 } from "@/src/lib/intelligence/retrieval";
 import { validateSqlAgainstSnapshot } from "@/src/lib/intelligence/sql-validator";
-import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
+import { getTableRbacPolicy, validateSqlTableAccess } from "@/src/lib/security/tableRbac";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
@@ -94,9 +94,11 @@ export async function getRelevantTables(userQuery: string, connectionId: string)
     if (!resolved) {
       return { success: false, error: "Unauthorized or connection not found." };
     }
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
     const retrieval = await retrieveDatabaseContext(userQuery, resolved.id, {
       topK: 10,
       expandHops: 1,
+      policy,
     });
     return {
       success: true,
@@ -130,10 +132,25 @@ export async function textToSqlAction(userQuestion: string, connectionId: string
       return { success: false, error: "Unauthorized or connection not found." };
     }
 
-    const snapshot = await loadStoredSnapshot(resolved.id);
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    const rawSnapshot = await loadStoredSnapshot(resolved.id);
+    const snapshot =
+      rawSnapshot && policy.restricted
+        ? {
+            ...rawSnapshot,
+            tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: rawSnapshot.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : rawSnapshot;
+
     const retrieval = await retrieveDatabaseContext(userQuestion, resolved.id, {
       topK: 14,
       expandHops: 1,
+      policy,
     });
 
     if (!retrieval.contextString) {
@@ -171,6 +188,15 @@ Rules:
 
     // Schema-grounded safety & table existence validation BEFORE execution
     const validation = validateSqlAgainstSnapshot(rawSql, snapshot, resolved.dialect, 100);
+    if (policy.restricted) {
+      const rbacCheck = validateSqlTableAccess(rawSql, policy);
+      if (!rbacCheck.allowed) {
+        return {
+          success: false,
+          error: `Access denied: Your RBAC group cannot query table(s): ${rbacCheck.blockedTables.join(", ")}`,
+        };
+      }
+    }
 
     return {
       success: true,
@@ -202,9 +228,11 @@ export async function askAiAction(userQuestion: string, connectionId: string, us
       return { success: false, error: "Unauthorized or connection not found." };
     }
 
+    const policy = await getTableRbacPolicy(resolved.id, isDemo ? null : sessionUserId, resolved);
     const retrieval = await retrieveDatabaseContext(userQuestion, resolved.id, {
       topK: 12,
       expandHops: 1,
+      policy,
     });
 
     if (!retrieval.contextString) {

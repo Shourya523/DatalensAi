@@ -21,6 +21,7 @@ import {
   type KnowledgeLevel,
 } from "./retrieval-core";
 import { tableKey } from "./types";
+import type { TableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const EMBEDDING_MODEL = "mixedbread-ai/mxbai-embed-large-v1";
@@ -264,6 +265,7 @@ export type HybridRetrievalOptions = {
   topK?: number;
   levels?: KnowledgeLevel[];
   expandHops?: number;
+  policy?: TableRbacPolicy;
 };
 
 export type HybridRetrievalResult = {
@@ -291,10 +293,45 @@ export async function retrieveDatabaseContext(
 ): Promise<HybridRetrievalResult> {
   const topK = options.topK ?? 12;
   const expandHops = options.expandHops ?? 1;
+  const policy = options.policy;
 
-  const snapshot = await loadStoredSnapshot(connectionId);
-  const aux = await loadConnectionAuxiliaryData(connectionId);
-  const allDocs = snapshot ? buildKnowledgeDocuments(snapshot, aux.findings, aux.glossary) : [];
+  const rawSnapshot = await loadStoredSnapshot(connectionId);
+  const rawAux = await loadConnectionAuxiliaryData(connectionId);
+
+  const snapshot =
+    rawSnapshot && policy?.restricted
+      ? {
+          ...rawSnapshot,
+          tables: rawSnapshot.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+          relationships: rawSnapshot.relationships.filter(
+            (r) =>
+              policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+              policy.canAccessTable(r.targetTable, r.targetSchema)
+          ),
+        }
+      : rawSnapshot;
+
+  const aux = policy?.restricted
+    ? {
+        findings: rawAux.findings.filter(
+          (f) => !f.tableName || policy.canAccessTable(f.tableName, f.schemaName)
+        ),
+        glossary: rawAux.glossary.filter(
+          (g) =>
+            g.relatedTables.length === 0 ||
+            g.relatedTables.some((t) => policy.canAccessTable(t))
+        ),
+      }
+    : rawAux;
+
+  const builtDocs = snapshot ? buildKnowledgeDocuments(snapshot, aux.findings, aux.glossary) : [];
+  const allDocs = policy?.restricted
+    ? builtDocs.filter(
+        (d) =>
+          d.level !== "database" &&
+          (!d.tableName || policy.canAccessTable(d.tableName, d.schemaName))
+      )
+    : builtDocs;
   const docById = new Map(allDocs.map((d) => [d.id, d]));
 
   // 1. BM25 keyword ranking (fast, deterministic, always available)
@@ -348,7 +385,15 @@ export async function retrieveDatabaseContext(
       }>;
 
       usedVector = rowList.length > 0;
-      vectorRanked = rowList.map((row) => {
+      const accessibleRows = policy?.restricted
+        ? rowList.filter(
+            (row) =>
+              row.level !== "database" &&
+              (!row.table_name || policy.canAccessTable(row.table_name, row.schema_name))
+          )
+        : rowList;
+
+      vectorRanked = accessibleRows.map((row) => {
         const id = row.doc_id;
         if (!docById.has(id) && row.content) {
           docById.set(id, {
@@ -383,7 +428,7 @@ export async function retrieveDatabaseContext(
     .slice(0, topK);
 
   const dbSummaryDoc = docById.get(`db:${connectionId}`);
-  if (dbSummaryDoc && !rankedDocs.some((d) => d.level === "database")) {
+  if (!policy?.restricted && dbSummaryDoc && !rankedDocs.some((d) => d.level === "database")) {
     rankedDocs = [dbSummaryDoc, ...rankedDocs.slice(0, Math.max(1, topK - 1))];
   }
 

@@ -5,6 +5,7 @@ import DashboardLayout from "@/src/components/dashboard/DashboardLayout";
 import { getIntegrationsStatusAction } from "@/src/actions/intelligence";
 import { Button } from "@/src/components/ui/button";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import {
   Check,
   CheckCircle2,
@@ -56,6 +57,8 @@ export default function IntegrationsPage({
 
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  useNavLoadingHold(loading);
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getIntegrationsStatusAction>>["data"]>(undefined);
 
   useEffect(() => {
