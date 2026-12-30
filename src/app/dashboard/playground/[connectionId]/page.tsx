@@ -25,6 +25,7 @@ import DashboardLayout from "../../../../components/dashboard/DashboardLayout";
 import { getUserConnections, getConnectionRelationsAction, getSampleRowsAction } from "../../../../actions/db";
 import { simulateSchemaChangeAction, type ImpactSimulationResult } from "../../../../actions/impactSimulator";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Card } from "../../../../components/ui/card";
 import { Button } from "../../../../components/ui/button";
 import { Badge } from "../../../../components/ui/badge";
@@ -39,6 +40,7 @@ import {
 } from "../../../../components/ui/dialog";
 import {
   Loader2,
+  Lock,
   Table2,
   Trash2,
   Plus,
@@ -47,6 +49,7 @@ import {
   GitBranch,
   Code2,
   ShieldAlert,
+  ShieldCheck,
   CheckCircle2,
   PlusCircle,
   HelpCircle,
@@ -246,7 +249,8 @@ export default function PlaygroundDynamicPage({ params }: { params: Promise<{ co
 
   const { data: session, isPending: authLoading } = authClient.useSession();
   const [connections, setConnections] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [rbacRestricted, setRbacRestricted] = useState(false);
   const [dbTables, setDbTables] = useState<any[]>([]);
   const [dbRels, setDbRels] = useState<Relation[]>([]);
   const tableSchemasRef = useRef<Record<string, string>>({});
@@ -356,6 +360,8 @@ export default function PlaygroundDynamicPage({ params }: { params: Promise<{ co
   const [simulationResult, setSimulationResult] = useState<ImpactSimulationResult | null>(null);
   const [simulating, setSimulating] = useState(false);
 
+  useNavLoadingHold(loading || authLoading || simulating);
+
   // New connection simulation states
   const [pendingConnection, setPendingConnection] = useState<Edge | null>(null);
   const [linkSimulationResult, setLinkSimulationResult] = useState<{
@@ -413,6 +419,7 @@ export default function PlaygroundDynamicPage({ params }: { params: Promise<{ co
         tableSchemasRef.current = newTableSchemas;
 
         const tableArray = Object.entries(newTableGroups).map(([name, columns]) => ({ name, columns }));
+        setRbacRestricted(Boolean(data.rbacRestricted));
         setDbTables(tableArray);
         setDbRels(rels);
 
@@ -661,6 +668,12 @@ export default function PlaygroundDynamicPage({ params }: { params: Promise<{ co
               <span className="text-[10px] bg-primary/15 text-primary border border-primary/20 px-2 py-0.5 rounded-full uppercase font-mono font-semibold animate-pulse">
                 Sandbox
               </span>
+              {rbacRestricted && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  <ShieldCheck className="w-3 h-3" />
+                  RBAC Scoped
+                </span>
+              )}
               <InfoTip label="Safe visual sandbox to add/remove tables, draw experimental joins, and simulate FK blast radius without altering your real database." />
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
@@ -722,9 +735,21 @@ export default function PlaygroundDynamicPage({ params }: { params: Promise<{ co
             )}
 
             {!loading && dbTables.length === 0 && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground">
-                <Table2 className="w-12 h-12 mb-4 opacity-20" />
-                <p className="text-sm font-medium">Sync database schemas first</p>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground p-6 text-center">
+                {rbacRestricted ? (
+                  <>
+                    <Lock className="w-10 h-10 mb-3 text-amber-500/70" />
+                    <p className="text-sm font-semibold text-foreground">No RBAC tables assigned</p>
+                    <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                      Only tables included in your assigned custom dashboard groups are available in Playground.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Table2 className="w-12 h-12 mb-4 opacity-20" />
+                    <p className="text-sm font-medium">Sync database schemas first</p>
+                  </>
+                )}
               </div>
             )}
 

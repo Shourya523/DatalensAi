@@ -62,6 +62,12 @@ import {
   resolvePostgresTarget,
   splitSchemaAndTable,
 } from "@/src/lib/db/raw-introspection";
+import {
+  filterSchemaAndRelationsByPolicy,
+  getTableRbacPolicy,
+  type RelationLike,
+  type SchemaColumnLike,
+} from "@/src/lib/security/tableRbac";
 
 // --- Lazy Loader Helpers (Prevents Client-Side Bundle Errors) ---
 const getPostgres = async () => (await import("postgres")).default;
@@ -107,32 +113,143 @@ export async function getConnectionMetadataAction(connectionId: string) {
   if (!resolved) {
     return { success: false as const, error: "Unauthorized or connection not found." };
   }
+  const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+
   if (isNonLiveConnection(resolved)) {
     const snap = await loadStoredSnapshot(resolved.id);
     if (snap) {
       const { schema, counts } = snapshotToLegacyMetadata(snap);
-      return { success: true as const, data: { schema, counts, snapshot: snap } };
+      const scoped = filterSchemaAndRelationsByPolicy(schema as SchemaColumnLike[], [], policy, "strict");
+      const filteredCounts = policy.restricted
+        ? (counts ?? []).filter((c) => policy.canAccessTable(c.table_name, c.table_schema))
+        : counts;
+      const scopedSnap = policy.restricted
+        ? {
+            ...snap,
+            tables: snap.tables.filter((t) => policy.canAccessTable(t.name, t.schema)),
+            relationships: snap.relationships.filter(
+              (r) =>
+                policy.canAccessTable(r.sourceTable, r.sourceSchema) &&
+                policy.canAccessTable(r.targetTable, r.targetSchema)
+            ),
+          }
+        : snap;
+      return {
+        success: true as const,
+        data: {
+          schema: scoped.schema,
+          counts: filteredCounts,
+          snapshot: scopedSnap,
+          rbacRestricted: policy.restricted,
+          allowedTables: policy.allowedTables,
+        },
+      };
     }
     if (resolved.needsReconnect) {
       return { success: false as const, error: RECONNECT_REQUIRED_MSG };
     }
   }
-  return getDatabaseMetadata(
+
+  const liveRes = await getDatabaseMetadata(
     resolved.uri,
     resolved.hostedSchema ? [resolved.hostedSchema] : undefined
   );
+  if (!liveRes.success || !liveRes.data) return liveRes;
+  if (!policy.restricted) {
+    return {
+      success: true as const,
+      data: { ...liveRes.data, rbacRestricted: false, allowedTables: policy.allowedTables },
+    };
+  }
+
+  const scoped = filterSchemaAndRelationsByPolicy(
+    (liveRes.data.schema as SchemaColumnLike[]) ?? [],
+    [],
+    policy,
+    "strict"
+  );
+  const filteredCounts = (liveRes.data.counts ?? []).filter((c) =>
+    policy.canAccessTable(c.table_name, c.table_schema)
+  );
+  return {
+    success: true as const,
+    data: {
+      ...liveRes.data,
+      schema: scoped.schema,
+      counts: filteredCounts,
+      rbacRestricted: true,
+      allowedTables: policy.allowedTables,
+    },
+  };
 }
 
-export async function getConnectionRelationsAction(connectionId: string) {
+export async function getConnectionRelationsAction(
+  connectionId: string,
+  options?: { scope?: "strict" | "lineage" }
+) {
+  const scopeMode = options?.scope ?? "strict";
   const resolved = await resolveAuthorizedConnection(connectionId);
   if (!resolved) {
     return { success: false as const, error: "Unauthorized or connection not found." };
   }
+  const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+
   if (isNonLiveConnection(resolved)) {
     const snap = await loadStoredSnapshot(resolved.id);
     if (snap) {
       const { schema, relations } = snapshotToLegacyMetadata(snap);
-      return { success: true as const, data: { schema, relations, snapshot: snap } };
+      const scoped = filterSchemaAndRelationsByPolicy(
+        schema as SchemaColumnLike[],
+        relations as RelationLike[],
+        policy,
+        scopeMode
+      );
+      const accessibleSet = new Set(scoped.accessibleTables);
+      const visibleSet = new Set([...scoped.accessibleTables, ...scoped.restrictedTables]);
+      const scopedSnap = policy.restricted
+        ? {
+            ...snap,
+            tables: snap.tables
+              .filter((t) => visibleSet.has(t.name))
+              .map((t) =>
+                accessibleSet.has(t.name)
+                  ? t
+                  : {
+                      ...t,
+                      businessDescription: undefined,
+                      comment: undefined,
+                      columns: t.columns.slice(0, 6).map((c, idx) =>
+                        c.isForeignKey || c.isPrimaryKey
+                          ? c
+                          : {
+                              ...c,
+                              name: `restricted_field_${idx + 1}`,
+                              dataType: "restricted",
+                              businessDescription: undefined,
+                              comment: undefined,
+                            }
+                      ),
+                    }
+              ),
+            relationships: snap.relationships.filter(
+              (r) =>
+                (accessibleSet.has(r.sourceTable) || accessibleSet.has(r.targetTable)) &&
+                visibleSet.has(r.sourceTable) &&
+                visibleSet.has(r.targetTable)
+            ),
+          }
+        : snap;
+      return {
+        success: true as const,
+        data: {
+          schema: scoped.schema,
+          relations: scoped.relations,
+          snapshot: scopedSnap,
+          rbacRestricted: policy.restricted,
+          accessibleTables: scoped.accessibleTables,
+          restrictedTables: scoped.restrictedTables,
+        },
+      };
     }
     if (resolved.needsReconnect) {
       return { success: false as const, error: RECONNECT_REQUIRED_MSG };
@@ -144,16 +261,16 @@ export async function getConnectionRelationsAction(connectionId: string) {
   );
   if (!liveRes.success) return liveRes;
 
+  const mergedRels = [...liveRes.data.relations];
   if (!resolved.isDemo) {
     try {
       const stored = await loadStoredSnapshot(resolved.id);
       if (stored && stored.relationships.length > 0) {
         const existingKeys = new Set(
-          liveRes.data.relations.map(
+          mergedRels.map(
             (r) => `${r.source_table}.${r.source_column}->${r.target_table}.${r.target_column}`.toLowerCase()
           )
         );
-        const mergedRels = [...liveRes.data.relations];
         for (const sr of stored.relationships) {
           const k = `${sr.sourceTable}.${sr.sourceColumn}->${sr.targetTable}.${sr.targetColumn}`.toLowerCase();
           if (!existingKeys.has(k)) {
@@ -170,16 +287,29 @@ export async function getConnectionRelationsAction(connectionId: string) {
             });
           }
         }
-        return {
-          success: true as const,
-          data: { ...liveRes.data, relations: mergedRels },
-        };
       }
     } catch {
       // Non-fatal
     }
   }
-  return liveRes;
+
+  const scoped = filterSchemaAndRelationsByPolicy(
+    (liveRes.data.schema as SchemaColumnLike[]) ?? [],
+    mergedRels as RelationLike[],
+    policy,
+    scopeMode
+  );
+  return {
+    success: true as const,
+    data: {
+      ...liveRes.data,
+      schema: scoped.schema,
+      relations: scoped.relations,
+      rbacRestricted: policy.restricted,
+      accessibleTables: scoped.accessibleTables,
+      restrictedTables: scoped.restrictedTables,
+    },
+  };
 }
 
 export async function getConnectionTableDetailsAction(
@@ -189,6 +319,15 @@ export async function getConnectionTableDetailsAction(
   const resolved = await resolveAuthorizedConnection(connectionId);
   if (!resolved) {
     return { success: false, error: "Unauthorized or connection not found." };
+  }
+  const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+  if (!policy.canAccessTable(tableName, resolved.hostedSchema)) {
+    return {
+      success: false as const,
+      restricted: true,
+      data: undefined,
+      error: "You don't have access to this table.",
+    };
   }
   if (resolved.needsReconnect) {
     return { success: false, error: RECONNECT_REQUIRED_MSG };
@@ -206,6 +345,15 @@ export async function getConnectionTableRowsAction(
   if (!resolved) {
     return { success: false, error: "Unauthorized or connection not found." };
   }
+  const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+  if (!policy.canAccessTable(tableName, resolved.hostedSchema)) {
+    return {
+      success: false as const,
+      restricted: true,
+      data: undefined,
+      error: "You don't have access to this table's data.",
+    };
+  }
   if (resolved.needsReconnect) {
     return { success: false, error: RECONNECT_REQUIRED_MSG };
   }
@@ -220,6 +368,15 @@ export async function getConnectionTableQualityAction(
   const resolved = await resolveAuthorizedConnection(connectionId);
   if (!resolved) {
     return { success: false, error: "Unauthorized or connection not found." };
+  }
+  const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+  if (!policy.canAccessTable(tableName, resolved.hostedSchema)) {
+    return {
+      success: false as const,
+      restricted: true,
+      data: undefined,
+      error: "You don't have access to quality metrics for this table.",
+    };
   }
   if (resolved.needsReconnect) {
     return { success: false, error: RECONNECT_REQUIRED_MSG };
@@ -875,6 +1032,14 @@ export async function getSampleRowsAction(
   if (!isDemo && !authUserId) return { success: false, error: "Unauthorized or connection not found." };
   const resolved = await resolveAuthorizedConnection(connectionId, authUserId ?? null);
   if (!resolved) return { success: false, error: "Unauthorized or connection not found." };
+  const policy = await getTableRbacPolicy(resolved.id, authUserId ?? null, resolved);
+  if (!policy.canAccessTable(tableName, schemaName ?? resolved.hostedSchema)) {
+    return {
+      success: false,
+      restricted: true,
+      error: "You don't have access to this table's data.",
+    };
+  }
   if (resolved.needsReconnect) return { success: false, error: RECONNECT_REQUIRED_MSG };
 
   if (resolved.dialect === "postgres") {

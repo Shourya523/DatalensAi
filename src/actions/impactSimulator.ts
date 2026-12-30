@@ -3,6 +3,7 @@
 import { analyzeImpactAction, getConnectionRelationsAction } from "./db";
 import { getColumnLineage } from "./graphQueries";
 import { redactSecretsFromText } from "@/src/lib/intelligence/privacy-guard";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 export type ChangeType = "drop_table" | "drop_column" | "rename_column";
 
@@ -53,6 +54,14 @@ export async function simulateSchemaChangeAction(
   newName?: string
 ): Promise<{ success: boolean; data?: ImpactSimulationResult; error?: string }> {
   try {
+    const policy = await getTableRbacPolicy(connectionId, _userId);
+    if (!policy.canAccessTable(tableName)) {
+      return {
+        success: false,
+        error: `Access denied: You don't have permission to simulate changes on table '${tableName}'.`,
+      };
+    }
+
     const relRes = await getConnectionRelationsAction(connectionId);
     if (!relRes.success || !relRes.data) {
       return { success: false, error: relRes.error || "Could not load schema." };

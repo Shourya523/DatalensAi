@@ -3,12 +3,14 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { getUserConnections } from "../../../actions/db";
 import { Loader2 } from "lucide-react";
 
 export default function PlaygroundRedirect() {
   const router = useRouter();
   const { data: session, isPending: authLoading } = authClient.useSession();
+  useNavLoadingHold(true);
 
   useEffect(() => {
     if (authLoading) return;

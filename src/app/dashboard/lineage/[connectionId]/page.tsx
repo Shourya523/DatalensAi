@@ -25,10 +25,11 @@ import DashboardLayout from "../../../../components/dashboard/DashboardLayout";
 import { getUserConnections, getConnectionRelationsAction, getSampleRowsAction } from "../../../../actions/db";
 import { getColumnLineage } from "../../../../actions/graphQueries";
 import { authClient } from "@/src/components/landing/auth";
+import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
 import { Card } from "../../../../components/ui/card";
 import { Button } from "../../../../components/ui/button";
 import { InfoTip } from "../../../../components/ui/info-tip";
-import { Loader2, Table2, Network, Columns3, Search, AlertTriangle } from "lucide-react";
+import { Loader2, Table2, Network, Columns3, Search, AlertTriangle, Lock, ShieldCheck } from "lucide-react";
 
 const DEMO_CONN = "demo-mode";
 const DEMO_NEON = "demo-neon-db";
@@ -107,6 +108,7 @@ function ColumnEdge({
 
 const TableNode = ({ data }: any) => {
   const columnMode = data.columnMode;
+  const isRestricted = Boolean(data.isRestricted);
   const highlighted = data.highlightedColumns as Set<string> | undefined;
   const selectedColumn = data.selectedColumn as string | undefined;
 
@@ -115,59 +117,103 @@ const TableNode = ({ data }: any) => {
       {!columnMode && (
         <Handle type="target" position={Position.Left} className="w-3 h-3 !bg-primary border-2 border-background" />
       )}
-      <Card className={`min-w-[220px] border-primary/20 shadow-2xl bg-card overflow-hidden ${data.isHighlighted ? "ring-2 ring-primary" : ""}`}>
-        <div className="bg-primary/10 px-3 py-2 border-b border-primary/10 flex items-center gap-2">
-          <Table2 className="w-3.5 h-3.5 text-primary" />
-          <span className="text-[11px] font-bold uppercase tracking-widest">{data.label}</span>
+      <Card
+        className={`min-w-[220px] shadow-2xl bg-card overflow-hidden ${
+          isRestricted
+            ? "border-amber-500/40"
+            : "border-primary/20"
+        } ${data.isHighlighted ? "ring-2 ring-primary" : ""}`}
+      >
+        <div
+          className={`px-3 py-2 border-b flex items-center justify-between gap-2 ${
+            isRestricted
+              ? "bg-amber-500/10 border-amber-500/20"
+              : "bg-primary/10 border-primary/10"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isRestricted ? (
+              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            ) : (
+              <Table2 className="w-3.5 h-3.5 text-primary shrink-0" />
+            )}
+            <span className="text-[11px] font-bold uppercase tracking-widest truncate">
+              {data.label}
+            </span>
+          </div>
+          {isRestricted && (
+            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+              Restricted
+            </span>
+          )}
         </div>
-        <div className="p-2 space-y-0.5 bg-background/50 max-h-[280px] overflow-y-auto">
-          {data.columns.map((col: { name: string; isFk?: boolean; isPk?: boolean; isPoly?: boolean }) => {
-            const colId = `${data.label}.${col.name}`;
-            const isHighlighted = highlighted?.has(colId);
-            const isSelected = selectedColumn === colId;
-            const isFk = col.isFk || col.name.toLowerCase().includes("id") || col.isPoly;
+        <div className="relative p-2 bg-background/50 max-h-[280px] overflow-y-auto">
+          <div
+            className={
+              isRestricted
+                ? "space-y-0.5 blur-[4.5px] select-none pointer-events-none opacity-65"
+                : "space-y-0.5"
+            }
+          >
+            {data.columns.map((col: { name: string; isFk?: boolean; isPk?: boolean; isPoly?: boolean }) => {
+              const colId = `${data.label}.${col.name}`;
+              const isHighlighted = !isRestricted && highlighted?.has(colId);
+              const isSelected = !isRestricted && selectedColumn === colId;
+              const isFk = col.isFk || col.name.toLowerCase().includes("id") || col.isPoly;
 
-            return (
-              <div key={col.name} className="relative">
-                {columnMode && (
-                  <>
-                    <Handle
-                      type="target"
-                      position={Position.Left}
-                      id={`${data.label}.${col.name}-target`}
-                      className="!w-2 !h-2 !bg-blue-500 !border-background"
-                      style={{ top: "50%" }}
-                    />
-                    <Handle
-                      type="source"
-                      position={Position.Right}
-                      id={`${data.label}.${col.name}-source`}
-                      className="!w-2 !h-2 !bg-primary !border-background"
-                      style={{ top: "50%" }}
-                    />
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => data.onColumnClick?.(data.label, col.name)}
-                  className={`w-full text-[10px] font-mono flex items-center justify-between px-1.5 py-1 rounded transition-colors ${
-                    isSelected
-                      ? "bg-primary/20 text-primary font-bold"
-                      : isHighlighted
-                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        : "text-muted-foreground hover:bg-muted/50"
-                  }`}
-                >
-                  <span className={isFk ? "text-primary font-bold" : ""}>{col.name}</span>
-                  <span className="flex gap-0.5">
-                    {col.isPk && <span className="text-[7px] bg-primary/10 text-primary px-1 rounded font-bold">PK</span>}
-                    {col.isFk && !col.isPoly && <span className="text-[7px] bg-blue-500/10 text-blue-500 px-1 rounded font-bold">FK</span>}
-                    {col.isPoly && <span className="text-[7px] bg-purple-500/10 text-purple-500 px-1 rounded font-bold">POLY</span>}
-                  </span>
-                </button>
+              return (
+                <div key={col.name} className="relative">
+                  {columnMode && (
+                    <>
+                      <Handle
+                        type="target"
+                        position={Position.Left}
+                        id={`${data.label}.${col.name}-target`}
+                        className="!w-2 !h-2 !bg-blue-500 !border-background"
+                        style={{ top: "50%" }}
+                      />
+                      <Handle
+                        type="source"
+                        position={Position.Right}
+                        id={`${data.label}.${col.name}-source`}
+                        className="!w-2 !h-2 !bg-primary !border-background"
+                        style={{ top: "50%" }}
+                      />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isRestricted}
+                    onClick={() => {
+                      if (!isRestricted) data.onColumnClick?.(data.label, col.name);
+                    }}
+                    className={`w-full text-[10px] font-mono flex items-center justify-between px-1.5 py-1 rounded transition-colors ${
+                      isSelected
+                        ? "bg-primary/20 text-primary font-bold"
+                        : isHighlighted
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : "text-muted-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    <span className={isFk ? "text-primary font-bold" : ""}>{col.name}</span>
+                    <span className="flex gap-0.5">
+                      {col.isPk && <span className="text-[7px] bg-primary/10 text-primary px-1 rounded font-bold">PK</span>}
+                      {col.isFk && !col.isPoly && <span className="text-[7px] bg-blue-500/10 text-blue-500 px-1 rounded font-bold">FK</span>}
+                      {col.isPoly && <span className="text-[7px] bg-purple-500/10 text-purple-500 px-1 rounded font-bold">POLY</span>}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {isRestricted && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
+              <div className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-background/90 px-2.5 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400 shadow-sm">
+                <Lock className="w-3 h-3" />
+                No RBAC access
               </div>
-            );
-          })}
+            </div>
+          )}
         </div>
       </Card>
       {!columnMode && (
@@ -209,12 +255,18 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [rbacRestricted, setRbacRestricted] = useState(false);
+  const [restrictedTables, setRestrictedTables] = useState<Set<string>>(new Set());
+  const restrictedTablesRef = useRef<Set<string>>(new Set());
+
+  useNavLoadingHold(loading || authLoading || loadingLineage);
 
   // Hover table preview state
   const [hoveredTable, setHoveredTable] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<{
     loading: boolean;
+    restricted?: boolean;
     rows?: any[];
     error?: string;
     tableName?: string;
@@ -231,6 +283,15 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
     
     const tableName = node.id;
     setHoveredTable(tableName);
+
+    if (node.data?.isRestricted || restrictedTablesRef.current.has(tableName)) {
+      setPreviewData({
+        loading: false,
+        restricted: true,
+        tableName,
+      });
+      return;
+    }
     
     if (cachedSamples.current[tableName]) {
       setPreviewData({
@@ -266,6 +327,7 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
           if (prev?.tableName === tableName) {
             return {
               loading: false,
+              restricted: Boolean((res as any).restricted),
               error: res.error || "Failed to load rows",
               tableName,
             };
@@ -375,6 +437,7 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
     onColClick: (t: string, c: string) => void,
     highlighted: Set<string>,
     focused: { table: string; column: string } | null,
+    restrictedSet: Set<string> = restrictedTablesRef.current
   ) => {
     const highlightedTables = new Set<string>();
     if (focused) {
@@ -392,6 +455,7 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
       data: {
         label: name,
         columns,
+        isRestricted: restrictedSet.has(name),
         columnMode: mode === "column",
         onColumnClick: onColClick,
         highlightedColumns: highlighted,
@@ -496,11 +560,12 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
     setLineageInfo(null);
 
     try {
-      const res = await getConnectionRelationsAction(connId);
+      const res = await getConnectionRelationsAction(connId, { scope: "lineage" });
       if (res.success && res.data) {
         const data = res.data as any;
         const fkColumns = new Set<string>();
         const polyColumns = new Set<string>();
+        const nextRestricted = new Set<string>(Array.isArray(data.restrictedTables) ? data.restrictedTables : []);
         const rels: Relation[] = data.relations || [];
         rels.forEach((r: Relation) => {
           fkColumns.add(`${r.source_table}.${r.source_column}`);
@@ -515,6 +580,7 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
           const tableName = curr.table_name || curr.TABLE_NAME;
           const tableSchema = curr.table_schema || curr.TABLE_SCHEMA;
           const columnName = curr.column_name || curr.COLUMN_NAME;
+          if (curr.is_restricted_table) nextRestricted.add(tableName);
           const isPk = curr.is_primary_key === true || curr.is_primary_key === "true";
           const isPoly = polyColumns.has(`${tableName}.${columnName}`);
           const isFk = fkColumns.has(`${tableName}.${columnName}`) || curr.is_foreign_key || isPoly;
@@ -525,10 +591,13 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
 
         tableSchemasRef.current = newTableSchemas;
         relationsRef.current = rels;
+        restrictedTablesRef.current = nextRestricted;
+        setRbacRestricted(Boolean(data.rbacRestricted));
+        setRestrictedTables(nextRestricted);
         setTableSchemas(newTableSchemas);
         setRelations(rels);
         setTableGroups(newTableGroups);
-        buildGraph(newTableGroups, rels, viewMode, handleColumnClick, new Set(), null);
+        buildGraph(newTableGroups, rels, viewMode, handleColumnClick, new Set(), null, nextRestricted);
       }
     } catch (err) {
       console.error("Lineage Error:", err);
@@ -547,8 +616,8 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
 
   useEffect(() => {
     if (!decodedConnectionId || Object.keys(tableGroups).length === 0) return;
-    buildGraph(tableGroups, relations, viewMode, handleColumnClick, highlightedColumns, selectedColumn);
-  }, [viewMode, highlightedColumns, selectedColumn, relations, tableGroups, buildGraph, handleColumnClick, decodedConnectionId]);
+    buildGraph(tableGroups, relations, viewMode, handleColumnClick, highlightedColumns, selectedColumn, restrictedTables);
+  }, [viewMode, highlightedColumns, selectedColumn, relations, tableGroups, restrictedTables, buildGraph, handleColumnClick, decodedConnectionId]);
 
   const handleConnectionChange = (newConnId: string) => {
     if (!newConnId) return;
@@ -560,11 +629,15 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
     const q = columnSearch.toLowerCase();
     const results: { table: string; column: string }[] = [];
     relations.forEach((r) => {
-      if (r.source_column.toLowerCase().includes(q)) results.push({ table: r.source_table, column: r.source_column });
-      if (r.target_column.toLowerCase().includes(q)) results.push({ table: r.target_table, column: r.target_column });
+      if (!restrictedTables.has(r.source_table) && r.source_column.toLowerCase().includes(q)) {
+        results.push({ table: r.source_table, column: r.source_column });
+      }
+      if (!restrictedTables.has(r.target_table) && r.target_column.toLowerCase().includes(q)) {
+        results.push({ table: r.target_table, column: r.target_column });
+      }
     });
     return results.slice(0, 8);
-  }, [columnSearch, relations]);
+  }, [columnSearch, relations, restrictedTables]);
 
   return (
     <DashboardLayout>
@@ -573,7 +646,13 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">Data Lineage</h1>
-              <InfoTip label="Interactive Entity-Relationship map showing table and column dependencies. Hover any table to preview sample rows, or switch to Column View to trace FK impact." />
+              {rbacRestricted && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  <ShieldCheck className="w-3 h-3" />
+                  RBAC Scoped
+                </span>
+              )}
+              <InfoTip label="Interactive Entity-Relationship map showing table and column dependencies. Hover any accessible table to preview sample rows; related tables outside your RBAC group have blurred columns and restricted data access." />
             </div>
             <p className="text-sm text-muted-foreground">
               {viewMode === "column"
@@ -710,10 +789,22 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
             </div>
           )}
 
-          {!decodedConnectionId && !loading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground">
-              <Network className="w-12 h-12 mb-4 opacity-20" />
-              <p className="text-sm font-medium">Select a connection to view lineage map</p>
+          {!loading && Object.keys(tableGroups).length === 0 && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground p-6 text-center">
+              {rbacRestricted ? (
+                <>
+                  <Lock className="w-10 h-10 mb-3 text-amber-500/70" />
+                  <p className="text-sm font-semibold text-foreground">No RBAC tables assigned</p>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                    Ask your connection owner to assign you to a custom dashboard group to view tables in Lineage.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <Network className="w-12 h-12 mb-4 opacity-20" />
+                  <p className="text-sm font-medium">Select a connection to view lineage map</p>
+                </>
+              )}
             </div>
           )}
 
@@ -745,13 +836,23 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
               >
                 <div className="bg-primary/10 px-3 py-2 border-b border-primary/10 flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <Table2 className="w-3.5 h-3.5 text-primary animate-pulse" />
+                    {previewData.restricted ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-500" />
+                    ) : (
+                      <Table2 className="w-3.5 h-3.5 text-primary animate-pulse" />
+                    )}
                     <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
                       {hoveredTable}
                     </span>
                   </div>
-                  <span className="text-[9px] bg-primary/15 text-primary border border-primary/25 px-1.5 py-0.5 rounded font-mono">
-                    Sample Data (First 2 Rows)
+                  <span
+                    className={`text-[9px] px-1.5 py-0.5 rounded font-mono border ${
+                      previewData.restricted
+                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                        : "bg-primary/15 text-primary border-primary/25"
+                    }`}
+                  >
+                    {previewData.restricted ? "Access Restricted" : "Sample Data (First 2 Rows)"}
                   </span>
                 </div>
                 
@@ -760,6 +861,18 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
                     <div className="flex flex-col items-center justify-center py-6 gap-2">
                       <Loader2 className="w-5 h-5 animate-spin text-primary" />
                       <span className="text-[10px] text-muted-foreground font-mono">Loading records...</span>
+                    </div>
+                  ) : previewData.restricted ? (
+                    <div className="flex flex-col items-center justify-center text-center py-5 px-3 gap-2">
+                      <div className="w-8 h-8 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+                        <Lock className="w-4 h-4 text-amber-500" />
+                      </div>
+                      <p className="text-xs font-semibold text-foreground">
+                        You don&apos;t have access to this data
+                      </p>
+                      <p className="text-[11px] text-muted-foreground max-w-xs leading-relaxed">
+                        <span className="font-mono font-medium">{hoveredTable}</span> is linked by a foreign key, but it is outside your assigned RBAC dashboard group.
+                      </p>
                     </div>
                   ) : previewData.error ? (
                     <div className="flex items-center justify-center py-6 gap-1.5 text-red-500 font-mono text-[10px]">

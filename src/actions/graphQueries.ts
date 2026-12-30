@@ -2,6 +2,7 @@
 
 import { getSessionForConnection } from "../lib/neo4j";
 import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 /**
  * Finds the shortest path between two specific tables.
@@ -10,6 +11,10 @@ import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
 export async function findShortestPathBetweenEntities(sourceTableName: string, targetTableName: string, connectionId: string) {
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return null;
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(sourceTableName) || !policy.canAccessTable(targetTableName)) {
+        return null;
+    }
     const { session } = await getSessionForConnection(resolved.id);
     try {
         const result = await session.executeRead((tx: any) =>
@@ -35,6 +40,8 @@ export async function findShortestPathBetweenEntities(sourceTableName: string, t
 export async function getRelatedTables(entityName: string, connectionId: string) {
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return [];
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(entityName)) return [];
     const { session } = await getSessionForConnection(resolved.id);
     try {
         const result = await session.executeRead((tx: any) =>
@@ -45,7 +52,8 @@ export async function getRelatedTables(entityName: string, connectionId: string)
         );
 
         if (result.records.length === 0) return [];
-        return result.records[0].get('relatedTables');
+        const rawRelated: string[] = result.records[0].get('relatedTables') ?? [];
+        return rawRelated.filter((tbl) => policy.canAccessTable(tbl));
     } finally {
         await session.close();
     }
@@ -58,6 +66,8 @@ export async function getRelatedTables(entityName: string, connectionId: string)
 export async function getEntitySchemaContext(entityName: string, connectionId: string) {
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return { tableName: entityName, columns: [] };
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(entityName)) return { tableName: entityName, columns: [] };
     const { session } = await getSessionForConnection(resolved.id);
     try {
         // Query extracts the table, its fields, and any fields it references
@@ -118,6 +128,10 @@ export async function getColumnLineage(
     if (!resolved) {
         return { focus: { table: tableName, column: columnName }, upstream: [], downstream: [], affectedCount: 0 };
     }
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
+    if (!policy.canAccessTable(tableName)) {
+        return { focus: { table: tableName, column: columnName }, upstream: [], downstream: [], affectedCount: 0 };
+    }
     const { session } = await getSessionForConnection(resolved.id);
     try {
         const downstreamResult = await session.executeRead((tx: any) =>
@@ -146,8 +160,10 @@ export async function getColumnLineage(
             `, { tableName, columnName, connectionId })
         );
 
-        const downstream = downstreamResult.records[0]?.get("downstream")?.filter((n: any) => n?.table) ?? [];
-        const upstream = upstreamResult.records[0]?.get("upstream")?.filter((n: any) => n?.table) ?? [];
+        const downstream = (downstreamResult.records[0]?.get("downstream")?.filter((n: { table?: string }) => n?.table) ?? [])
+            .filter((n: { table: string }) => policy.canAccessTable(n.table));
+        const upstream = (upstreamResult.records[0]?.get("upstream")?.filter((n: { table?: string }) => n?.table) ?? [])
+            .filter((n: { table: string }) => policy.canAccessTable(n.table));
 
         return {
             focus: { table: tableName, column: columnName },
@@ -173,6 +189,7 @@ export async function getColumnLineage(
 export async function getColumnLevelEdges(connectionId: string): Promise<ColumnLineageEdge[]> {
     const resolved = await resolveAuthorizedConnection(connectionId);
     if (!resolved) return [];
+    const policy = await getTableRbacPolicy(resolved.id, undefined, resolved);
     const { session } = await getSessionForConnection(resolved.id);
     try {
         const result = await session.executeRead((tx: any) =>
@@ -186,12 +203,18 @@ export async function getColumnLevelEdges(connectionId: string): Promise<ColumnL
             `, { connectionId })
         );
 
-        return result.records.map((r: any) => ({
-            sourceTable: r.get("sourceTable"),
-            sourceColumn: r.get("sourceColumn"),
-            targetTable: r.get("targetTable"),
-            targetColumn: r.get("targetColumn"),
-        }));
+        return result.records
+            .map((r: any) => ({
+                sourceTable: r.get("sourceTable"),
+                sourceColumn: r.get("sourceColumn"),
+                targetTable: r.get("targetTable"),
+                targetColumn: r.get("targetColumn"),
+            }))
+            .filter(
+                (edge: ColumnLineageEdge) =>
+                    policy.canAccessTable(edge.sourceTable) &&
+                    policy.canAccessTable(edge.targetTable)
+            );
     } catch {
         return [];
     } finally {
