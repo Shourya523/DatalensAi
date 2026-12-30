@@ -2,6 +2,36 @@
 
 All notable changes to **DataLens AI** are documented in this file.
 
+## [v2.4.0] — 2026-12-30
+
+### Added
+- **Multi-Page BI Workspace & Advanced Dashboard Studio** (`dashboardPages.ts`, `dashboard-templates.ts`, `bi-analytics.ts`):
+  - Expanded visualization library from 9 to **20 widget types**: `kpi`, `bar`, `hbar`, `stacked_bar`, `line`, `area`, `stacked_area`, `pie`, `donut` (centered total), `scatter`, `radar`, `composed`, `funnel`, `gauge`, `treemap` (`<CustomTreemapCell />`), `heatmap`, `waterfall`, `matrix` (`PivotMatrixWidget` with sticky headers/cols, subtotals, grand total, color scale & data bars), `table` (search, sort, col visibility, pagination, CSV export, conditional data bars), and `text` callout blocks.
+  - Added slide-over **`WidgetConfigDrawer`** (`z-[60]`/`z-[70]`) with live preview strip, title/subtitle/span/format/decimals/palette/legend/grid/accent border/dataBars/colorScale/lock/textContent/SQL editing.
+  - Added **6 schema-aware BI templates** (`executive-overview`, `sales-revenue`, `financial-performance`, `hr-people`, `inventory-ops`, `customer-insights`), page search, Rename, Duplicate, Set Default, Undo/Redo, Bookmarks, Fullscreen, **`+ Text Block`**, and **`New Dashboard | Edit This Page`** live natural-language editing inside the floating **AI Architect** panel.
+  - Added inline **`Y | Q | M | D`** temporal drill-down (PostgreSQL, MySQL, Snowflake), **Relative Date presets** (`7d | 30d | 90d | ytd | 12m | all`), **Global Filter Sync** (`Sync pages`), parameterized **`numeric_range`** (`min`/`max`) and **`boolean`** filters, and chart-click **cross-filtering** with active chip dismissal.
+  - Added **Export Menu**: Print/PDF, zero-dependency multi-sheet **Excel Workbook (`.xls`)** (SpreadsheetML with XML escaping), CSV, and JSON spec.
+  - Added server-side **Free / Premium entitlements** (`src/lib/security/entitlements.ts`, `DATALENS_DEFAULT_PLAN=free|premium`, defaults to `premium` during beta).
+  - Zero database migrations required — all new workspace state persists inside `ai_dashboards.spec` JSONB.
+- **Drag-and-Drop Dashboard Editing & Custom Dashboard Groups** (`EditableDashboardSections.tsx`, `src/actions/customDashboards.ts`, `/dashboard/custom/*`):
+  - Drag-and-drop section/chart reordering, drag-to-resize, and Overview edit mode.
+  - Custom Dashboard Groups builder with drag-and-drop RBAC member pool (no auto-assign), email remove button, SQL query pinning, chart layout editing, live auto-refresh, sidebar dropdown, and `Edit Custom` header state.
+- **Editorial Landing Page Redesign** (`5ac99d0`):
+  - Restructured below the original `HeroSection` with `ProofBar`, 4-tab interactive `ProductWorkbench`, `SemanticLayerSection`, `PrivacyBento`, `OnboardingTimeline`, `PerformanceAndChangesSection`, `McpAndCachingSection`, `AudienceIndex`, and `FaqSection`.
+- **Tests Added**: `src/lib/intelligence/__tests__/bi-studio.test.ts` (5 tests) and `src/lib/intelligence/__tests__/bi-analytics.test.ts` (5 tests) covering all 20 widget types, templates, parameterized filters, entitlements, relative dates, drill-down SQL, pivot math, and Excel XML escaping.
+
+### Changed & Fixed
+- **Cleaned `/dashboard` Header & Drawer Layering**: moved desktop `SourceSwitcher` strictly to the persistent sidebar (`lg:hidden` in header), truncated long connection names cleanly, removed the trailing `Sparkles` icon, added compact `h-8` controls, and hid the floating **AI Architect** launcher while `WidgetConfigDrawer` or the template picker is open so **`Save Changes`** is never obscured.
+- **SQL Studio & Custom Builder UX**: added Back button to SQL Studio, simplified custom dashboard headers, removed unused group description inputs, and held the loading bar until charts are ready.
+- **Honest Security Copy**: updated landing page privacy copy to describe comment/literal-aware read-only SQL scanning (rather than "AST-validated").
+
+### Verification
+- `126/126` unit tests passing across `41` suites (`24` test files)
+- `npx tsc --noEmit` → `TSC_EXIT=0`
+- `npm run build` → **`21/21`** static pages generated cleanly
+
+---
+
 ## [v2.3.0] — 2026-12-29
 
 ### Added
