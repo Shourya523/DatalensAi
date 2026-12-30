@@ -703,6 +703,18 @@ export function applyWidgetFilters(
       params.push(fv.to);
       clauses.push(`${safeCol} <= ${placeholder(params.length)}`);
     }
+    if (fv.min !== undefined && fv.min.trim() !== "" && Number.isFinite(Number(fv.min))) {
+      params.push(Number(fv.min));
+      clauses.push(`${safeCol} >= ${placeholder(params.length)}`);
+    }
+    if (fv.max !== undefined && fv.max.trim() !== "" && Number.isFinite(Number(fv.max))) {
+      params.push(Number(fv.max));
+      clauses.push(`${safeCol} <= ${placeholder(params.length)}`);
+    }
+    if (fv.bool === "true" || fv.bool === "false") {
+      params.push(fv.bool === "true");
+      clauses.push(`${safeCol} = ${placeholder(params.length)}`);
+    }
     if (fv.value && fv.value.trim().length > 0 && fv.value.trim().length <= 120) {
       const trimmed = fv.value.trim();
       if (filterSpec?.type === "search") {

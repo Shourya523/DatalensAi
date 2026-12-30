@@ -11,7 +11,6 @@ import {
   BarChart3,
   GitBranch,
   CodeXml,
-  Sparkles,
   ChevronRight,
   BookOpen,
   MessageSquare,
@@ -220,23 +219,15 @@ export default function DashboardOverview() {
 
   return (
     <DashboardLayout>
-      {/* Crisp Apple-style top header with source selector & segmented switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
-            {activeTab === "dashboard" ? (
-              <>
-                {activeConnection?.name || "Intelligence Dashboard"}
-                <Sparkles className="w-5 h-5 text-primary/80" />
-              </>
-            ) : (
-              <>
-                Hey, {firstName}
-                <Sparkles className="w-5 h-5 text-amber-400/80" />
-              </>
-            )}
+      {/* Crisp single-row top header (SourceSwitcher stays in persistent sidebar on desktop) */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 mb-6 border-b border-border/50">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-foreground truncate">
+            {activeTab === "dashboard"
+              ? activeConnection?.name || "Intelligence Dashboard"
+              : `Hey, ${firstName}`}
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-xs sm:text-[13px] text-muted-foreground leading-snug max-w-2xl">
             {activeTab === "dashboard"
               ? "Auto-derived from your Data Dictionary with live filters and per-chart AI Q&A — zero row exposure."
               : connections.length > 0
@@ -245,30 +236,32 @@ export default function DashboardOverview() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {/* Source Switcher Dropdown */}
-          <SourceSwitcher
-            variant="header"
-            activeId={lastConnId}
-            connections={connections}
-            onSelect={handleSelectSource}
-          />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Show source switcher in header only on smaller screens (sidebar handles desktop) */}
+          <div className="lg:hidden">
+            <SourceSwitcher
+              variant="header"
+              activeId={lastConnId}
+              connections={connections}
+              onSelect={handleSelectSource}
+            />
+          </div>
 
           {/* Segmented Control */}
           {(activeConnection?.isOwner ?? true) && (
-            <div className="inline-flex items-center rounded-full border border-border/70 bg-card/60 p-1">
+            <div className="inline-flex items-center rounded-full border border-border/70 bg-card/60 p-0.5">
               <ActionTooltip label="AI-built interactive charts, filters, and prompt builder for the active database">
                 <button
                   type="button"
                   onClick={() => setActiveTab("dashboard")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all",
+                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all",
                     activeTab === "dashboard"
                       ? "bg-foreground text-background shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
+                  <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
                   AI Dashboard
                 </button>
               </ActionTooltip>
@@ -277,13 +270,13 @@ export default function DashboardOverview() {
                   type="button"
                   onClick={() => setActiveTab("overview")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all",
+                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all",
                     activeTab === "overview"
                       ? "bg-foreground text-background shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Layers className="w-3.5 h-3.5" />
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
                   Workspace
                 </button>
               </ActionTooltip>
@@ -302,16 +295,20 @@ export default function DashboardOverview() {
                 href={`/dashboard/custom?connectionId=${encodeURIComponent(lastConnId || DEMO_ID)}`}
                 className="shrink-0"
               >
-                <Button variant="outline" size="sm" className="gap-1.5 rounded-full h-9 px-4 border-primary/35 hover:border-primary/60 hover:bg-primary/10">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 rounded-full h-8 px-3.5 text-xs whitespace-nowrap border-primary/35 hover:border-primary/60 hover:bg-primary/10"
+                >
                   {hasCustomDashboards ? (
                     <>
-                      <Pencil className="w-3.5 h-3.5 text-primary" />
-                      Edit Custom Dashboard
+                      <Pencil className="w-3.5 h-3.5 text-primary shrink-0" />
+                      Edit Custom
                     </>
                   ) : (
                     <>
-                      <LayoutGrid className="w-3.5 h-3.5 text-primary" />
-                      Create Custom Dashboard
+                      <LayoutGrid className="w-3.5 h-3.5 text-primary shrink-0" />
+                      Custom Dashboard
                     </>
                   )}
                 </Button>
@@ -322,8 +319,8 @@ export default function DashboardOverview() {
           {(activeConnection?.isOwner ?? true) && (
             <ActionTooltip label="Attach a new local or cloud SQL database">
               <Link href="/connect" className="shrink-0">
-                <Button size="sm" className="gap-1.5 rounded-full h-9 px-4">
-                  <Plus className="w-3.5 h-3.5" />
+                <Button size="sm" className="gap-1.5 rounded-full h-8 px-3.5 text-xs whitespace-nowrap">
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
                   Connect
                 </Button>
               </Link>

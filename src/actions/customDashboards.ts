@@ -1334,13 +1334,24 @@ export async function rebuildCustomDashboardAction(
 
 const DEFAULT_SECTION_BY_TYPE: Record<ChartType, DashboardSection> = {
   kpi: "kpis",
+  gauge: "kpis",
+  text: "kpis",
   area: "trends",
+  stacked_area: "trends",
   line: "trends",
   composed: "trends",
+  waterfall: "trends",
   pie: "breakdowns",
+  donut: "breakdowns",
   bar: "breakdowns",
+  hbar: "breakdowns",
+  stacked_bar: "breakdowns",
+  funnel: "breakdowns",
+  treemap: "breakdowns",
   scatter: "relationships",
   radar: "relationships",
+  heatmap: "relationships",
+  matrix: "snapshots",
   table: "snapshots",
 };
 

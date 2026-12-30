@@ -120,6 +120,8 @@ interface EditableDashboardSectionsProps {
   onSectionFilterChange: (sec: DashboardSection | "all") => void;
   onUpdateLayout: (next: DashboardLayoutUpdate, successMsg?: string) => void | Promise<void>;
   onRestoreTriggered?: () => void;
+  onConfigureWidget?: (widget: DashboardWidgetSpec) => void;
+  onCrossFilter?: (widget: DashboardWidgetSpec, value: string) => void;
   renderFiltersBar?: () => React.ReactNode;
 }
 
@@ -136,6 +138,8 @@ export function EditableDashboardSections({
   onSectionFilterChange,
   onUpdateLayout,
   onRestoreTriggered,
+  onConfigureWidget,
+  onCrossFilter,
   renderFiltersBar,
 }: EditableDashboardSectionsProps) {
   const [hiddenDrawerOpen, setHiddenDrawerOpen] = useState(false);
@@ -691,6 +695,8 @@ export function EditableDashboardSections({
                       filterSpecs={dashboard.spec.filters}
                       prefetched={widgetResults[widget.id]}
                       batchLoading={batchLoading}
+                      onConfigure={canEdit ? onConfigureWidget : undefined}
+                      onCrossFilter={onCrossFilter}
                       editControls={
                         canEdit && editMode
                           ? {

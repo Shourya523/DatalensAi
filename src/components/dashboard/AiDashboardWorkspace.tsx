@@ -19,7 +19,28 @@ import {
   RotateCcw,
   ChevronDown,
   ChevronUp,
+  Copy,
+  Star,
+  Bookmark,
+  Download,
+  Maximize2,
+  Minimize2,
+  Undo2,
+  Redo2,
+  LayoutTemplate,
+  Search,
+  Printer,
+  FileJson,
+  FileSpreadsheet,
+  Filter,
+  FileText,
+  Wand2,
 } from "lucide-react";
+import {
+  buildExcelWorkbookXml,
+  resolveRelativeDatePreset,
+  type RelativeDatePreset,
+} from "@/src/lib/intelligence/bi-analytics";
 import {
   deleteDashboardAction,
   executeDashboardWidgetsBatchAction,
@@ -29,6 +50,19 @@ import {
   updateDashboardLayoutAction,
   type WidgetExecutionResult,
 } from "@/src/actions/dashboardAgent";
+import {
+  addTextBlockAction,
+  createDashboardFromTemplateAction,
+  deleteDashboardBookmarkAction,
+  duplicateDashboardPageAction,
+  editDashboardPagePromptAction,
+  getDashboardTemplatesAction,
+  renameDashboardPageAction,
+  saveDashboardBookmarkAction,
+  setDefaultDashboardPageAction,
+  updateWidgetConfigAction,
+} from "@/src/actions/dashboardPages";
+import type { DashboardTemplateMeta } from "@/src/lib/intelligence/dashboard-templates";
 import { getDashboardIntentContextAction } from "@/src/actions/dashboardIntent";
 import type {
   DashboardFocusSelection,
@@ -37,6 +71,8 @@ import type {
 import { TableCombinationBuilder } from "@/src/components/connect/TableCombinationBuilder";
 import type {
   DashboardSection,
+  DashboardWidgetSpec,
+  FilterValueEntry,
   FilterValueMap,
   SavedDashboardDTO,
 } from "@/src/lib/intelligence/dashboard-types";
@@ -44,6 +80,7 @@ import {
   EditableDashboardSections,
   type DashboardLayoutUpdate,
 } from "./EditableDashboardSections";
+import { WidgetConfigDrawer, type WidgetConfigPatch } from "./WidgetConfigDrawer";
 import { ActionTooltip, InfoTip } from "@/src/components/ui/info-tip";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/lib/utils";
@@ -91,6 +128,28 @@ export function AiDashboardWorkspace({
     customTags: [],
     tableCombinations: [],
   });
+
+  // BI Studio states: templates, page search, rename, bookmarks, export, fullscreen, undo/redo, widget drawer
+  const [pageSearch, setPageSearch] = useState("");
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templates, setTemplates] = useState<DashboardTemplateMeta[]>([]);
+  const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(null);
+  const [renamingPage, setRenamingPage] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [bookmarkDraft, setBookmarkDraft] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [configWidget, setConfigWidget] = useState<DashboardWidgetSpec | null>(null);
+  const [savingWidget, setSavingWidget] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [crossFilterLabel, setCrossFilterLabel] = useState<{ filterId: string; label: string; value: string } | null>(null);
+  const [syncFiltersAcrossPages, setSyncFiltersAcrossPages] = useState(true);
+  const [architectMode, setArchitectMode] = useState<"create" | "edit">("create");
+  const [undoStack, setUndoStack] = useState<DashboardLayoutUpdate[]>([]);
+  const [redoStack, setRedoStack] = useState<DashboardLayoutUpdate[]>([]);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const loadSeqRef = useRef(0);
   const promptInputRef = useRef<HTMLInputElement>(null);
 
@@ -148,7 +207,13 @@ export function AiDashboardWorkspace({
   const rawFiltersJson = useMemo(() => JSON.stringify(filterValues), [filterValues]);
   useEffect(() => {
     const isEmpty = Object.values(filterValues).every(
-      (fv) => !fv.from && !fv.to && !(fv.value && fv.value.trim())
+      (fv) =>
+        !fv.from &&
+        !fv.to &&
+        !(fv.value && fv.value.trim()) &&
+        !(fv.min && fv.min.trim()) &&
+        !(fv.max && fv.max.trim()) &&
+        !fv.bool
     );
     if (isEmpty) {
       setDebouncedFilterValues({});
@@ -210,9 +275,20 @@ export function AiDashboardWorkspace({
   }, [connectionId, activeDashboard?.id, activeDashboard?.updatedAt, activeFiltersJson, refreshTick]);
 
   const handleUpdateLayout = useCallback(
-    async (next: DashboardLayoutUpdate, successMsg?: string) => {
+    async (next: DashboardLayoutUpdate, successMsg?: string, skipHistory = false) => {
       if (!activeDashboard) return;
       const previous = dashboards;
+      if (!skipHistory) {
+        setUndoStack((s) => [
+          ...s.slice(-19),
+          {
+            widgets: activeDashboard.spec.widgets,
+            sectionOrder: activeDashboard.spec.sectionOrder,
+            sectionTitles: activeDashboard.spec.sectionTitles,
+          },
+        ]);
+        setRedoStack([]);
+      }
       setDashboards((prev) =>
         prev.map((d) =>
           d.id === activeDashboard.id
@@ -301,6 +377,24 @@ export function AiDashboardWorkspace({
     setGenerating(true);
     setError(null);
     try {
+      if (architectMode === "edit" && activeDashboard && !presetPrompt) {
+        const editRes = await editDashboardPagePromptAction(
+          connectionId,
+          activeDashboard.id,
+          targetPrompt
+        );
+        if (!editRes.success || !editRes.data) {
+          setError(editRes.error || "Could not apply edit instruction.");
+        } else {
+          setDashboards((prev) => prev.map((d) => (d.id === editRes.data!.id ? editRes.data! : d)));
+          setPrompt("");
+          setArchitectOpen(false);
+          setRefreshTick((t) => t + 1);
+          toast.success(editRes.summary || "Dashboard page updated.");
+        }
+        return;
+      }
+
       const res = await generateDashboardFromPromptAction(
         connectionId,
         effectivePrompt,
@@ -367,19 +461,302 @@ export function AiDashboardWorkspace({
   };
 
   const activeFilterCount = Object.values(filterValues).filter(
-    (fv) => Boolean(fv.from || fv.to || (fv.value && fv.value.trim()))
+    (fv) =>
+      Boolean(
+        fv.from ||
+          fv.to ||
+          (fv.value && fv.value.trim()) ||
+          (fv.min && fv.min.trim()) ||
+          (fv.max && fv.max.trim()) ||
+          fv.bool
+      )
   ).length;
   const hasActiveFilters = activeFilterCount > 0;
 
-  const updateFilter = (filterId: string, patch: Partial<{ from: string; to: string; value: string }>) => {
+  const updateFilter = (filterId: string, patch: Partial<FilterValueEntry>) => {
     setFilterValues((prev) => ({
       ...prev,
       [filterId]: { ...(prev[filterId] ?? {}), ...patch },
     }));
   };
 
+  const handleOpenTemplates = async () => {
+    setTemplatesOpen(true);
+    if (templates.length > 0 || templatesLoading) return;
+    setTemplatesLoading(true);
+    try {
+      const res = await getDashboardTemplatesAction(connectionId);
+      if (res.success) setTemplates(res.templates);
+      else toast.error(res.error || "Could not load templates.");
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleCreateFromTemplate = async (templateId: string) => {
+    setCreatingTemplateId(templateId);
+    try {
+      const res = await createDashboardFromTemplateAction(connectionId, templateId);
+      if (!res.success || !res.data) {
+        toast.error(res.error || "Failed to create page from template.");
+        return;
+      }
+      setDashboards((prev) => [res.data!, ...prev]);
+      setActiveId(res.data.id);
+      setFilterValues({});
+      setCrossFilterLabel(null);
+      setSectionFilter("all");
+      setTemplatesOpen(false);
+      toast.success(`Created "${res.data.title}" page from template!`);
+    } finally {
+      setCreatingTemplateId(null);
+    }
+  };
+
+  const handleDuplicatePage = async () => {
+    if (!activeDashboard) return;
+    const res = await duplicateDashboardPageAction(connectionId, activeDashboard.id);
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Failed to duplicate page.");
+      return;
+    }
+    setDashboards((prev) => [res.data!, ...prev]);
+    setActiveId(res.data.id);
+    toast.success(`Duplicated "${activeDashboard.title}".`);
+  };
+
+  const handleSetDefaultPage = async () => {
+    if (!activeDashboard) return;
+    const res = await setDefaultDashboardPageAction(connectionId, activeDashboard.id);
+    if (!res.success) {
+      toast.error(res.error || "Failed to set default page.");
+      return;
+    }
+    setDashboards((prev) =>
+      prev.map((d) => ({ ...d, isDefault: d.id === activeDashboard.id }))
+    );
+    toast.success(`"${activeDashboard.title}" is now the default landing page.`);
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDashboard || !renameDraft.trim()) return;
+    const res = await renameDashboardPageAction(connectionId, activeDashboard.id, {
+      title: renameDraft.trim(),
+    });
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Failed to rename page.");
+      return;
+    }
+    setDashboards((prev) => prev.map((d) => (d.id === res.data!.id ? res.data! : d)));
+    setRenamingPage(false);
+    toast.success("Page renamed.");
+  };
+
+  const handleUndo = () => {
+    if (!activeDashboard || undoStack.length === 0) return;
+    const prevState = undoStack[undoStack.length - 1];
+    const currentState: DashboardLayoutUpdate = {
+      widgets: activeDashboard.spec.widgets,
+      sectionOrder: activeDashboard.spec.sectionOrder,
+      sectionTitles: activeDashboard.spec.sectionTitles,
+    };
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s.slice(-19), currentState]);
+    void handleUpdateLayout(prevState, "Undid last layout change.", true);
+  };
+
+  const handleRedo = () => {
+    if (!activeDashboard || redoStack.length === 0) return;
+    const nextState = redoStack[redoStack.length - 1];
+    const currentState: DashboardLayoutUpdate = {
+      widgets: activeDashboard.spec.widgets,
+      sectionOrder: activeDashboard.spec.sectionOrder,
+      sectionTitles: activeDashboard.spec.sectionTitles,
+    };
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s.slice(-19), currentState]);
+    void handleUpdateLayout(nextState, "Redid layout change.", true);
+  };
+
+  const handleSaveWidgetConfig = async (widgetId: string, patch: WidgetConfigPatch) => {
+    if (!activeDashboard) return;
+    setSavingWidget(true);
+    setConfigError(null);
+    try {
+      const res = await updateWidgetConfigAction(connectionId, activeDashboard.id, widgetId, patch);
+      if (!res.success || !res.data) {
+        setConfigError(res.error || "Failed to update widget.");
+        return;
+      }
+      setDashboards((prev) => prev.map((d) => (d.id === res.data!.id ? res.data! : d)));
+      setConfigWidget(null);
+      setRefreshTick((t) => t + 1);
+      toast.success("Visualization updated.");
+    } finally {
+      setSavingWidget(false);
+    }
+  };
+
+  const handleCrossFilter = useCallback(
+    (widget: DashboardWidgetSpec, value: string) => {
+      if (!activeDashboard || !value) return;
+      const targetFilter = activeDashboard.spec.filters.find(
+        (f) =>
+          (f.type === "select" || f.type === "search") &&
+          widget.sourceTables.some(
+            (st) => st.toLowerCase() === f.table.toLowerCase() || st.toLowerCase().endsWith(`.${f.table.toLowerCase().split(".").pop()}`)
+          )
+      );
+      if (!targetFilter) {
+        toast.info(`Add a filter on ${widget.sourceTables[0] || "this table"} to cross-filter by "${value}".`);
+        return;
+      }
+      setFilterValues((prev) => ({
+        ...prev,
+        [targetFilter.id]: { value },
+      }));
+      setCrossFilterLabel({
+        filterId: targetFilter.id,
+        label: targetFilter.label,
+        value,
+      });
+    },
+    [activeDashboard]
+  );
+
+  const handleSaveBookmark = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDashboard || !bookmarkDraft.trim()) return;
+    const res = await saveDashboardBookmarkAction(connectionId, activeDashboard.id, {
+      name: bookmarkDraft.trim(),
+      sectionFilter,
+      filterValues,
+    });
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Failed to save bookmark.");
+      return;
+    }
+    setDashboards((prev) => prev.map((d) => (d.id === res.data!.id ? res.data! : d)));
+    setBookmarkDraft("");
+    toast.success("Bookmark saved.");
+  };
+
+  const handleDeleteBookmark = async (bookmarkId: string) => {
+    if (!activeDashboard) return;
+    const res = await deleteDashboardBookmarkAction(connectionId, activeDashboard.id, bookmarkId);
+    if (!res.success || !res.data) return;
+    setDashboards((prev) => prev.map((d) => (d.id === res.data!.id ? res.data! : d)));
+  };
+
+  const handleExportJson = () => {
+    if (!activeDashboard) return;
+    const blob = new Blob([JSON.stringify(activeDashboard.spec, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeDashboard.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setExportOpen(false);
+  };
+
+  const handleExportAllCsv = () => {
+    if (!activeDashboard) return;
+    const parts: string[] = [];
+    for (const w of activeDashboard.spec.widgets) {
+      const rows = widgetResults[w.id]?.rows ?? [];
+      if (!rows.length) continue;
+      const cols = Object.keys(rows[0]);
+      const esc = (v: unknown) => {
+        const s = v === null || v === undefined ? "" : String(v);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      parts.push(`# ${w.title}\n${cols.map(esc).join(",")}\n${rows.map((r) => cols.map((c) => esc(r[c])).join(",")).join("\n")}`);
+    }
+    if (!parts.length) {
+      toast.info("No widget rows loaded to export yet.");
+      return;
+    }
+    const blob = new Blob([parts.join("\n\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeDashboard.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-data.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setExportOpen(false);
+  };
+
+  const handleExportExcel = () => {
+    if (!activeDashboard) return;
+    const sheets = activeDashboard.spec.widgets
+      .map((w) => ({
+        name: w.title,
+        rows: widgetResults[w.id]?.rows ?? [],
+      }))
+      .filter((s) => s.rows.length > 0);
+    if (!sheets.length) {
+      toast.info("No widget rows loaded to export yet.");
+      return;
+    }
+    const xml = buildExcelWorkbookXml(sheets);
+    const blob = new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeDashboard.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setExportOpen(false);
+    toast.success(`Exported ${sheets.length} sheet(s) to Excel.`);
+  };
+
+  const handleAddTextBlock = async () => {
+    if (!activeDashboard) return;
+    const res = await addTextBlockAction(
+      connectionId,
+      activeDashboard.id,
+      "Executive Summary",
+      "Use this callout to document key findings, business context, or metric caveats for this page."
+    );
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Could not add text block.");
+      return;
+    }
+    setDashboards((prev) => prev.map((d) => (d.id === res.data!.id ? res.data! : d)));
+    toast.success("Added text block — click its configure icon to edit.");
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && workspaceRef.current) {
+        await workspaceRef.current.requestFullscreen();
+        setIsFullscreen(true);
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      setIsFullscreen((v) => !v);
+    }
+  };
+
+  const visibleDashboards = useMemo(() => {
+    const q = pageSearch.trim().toLowerCase();
+    if (!q) return dashboards;
+    return dashboards.filter((d) => d.title.toLowerCase().includes(q));
+  }, [dashboards, pageSearch]);
+
   return (
-    <div className={cn("space-y-6", !restrictedToCustomGroups && "pb-20")}>
+    <div
+      ref={workspaceRef}
+      className={cn(
+        "space-y-6",
+        !restrictedToCustomGroups && "pb-20",
+        isFullscreen && "bg-background p-6 overflow-y-auto"
+      )}
+    >
       {restrictedToCustomGroups && activeDashboard && (
         <div className="rounded-2xl border border-border/60 bg-card/60 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -419,93 +796,373 @@ export function AiDashboardWorkspace({
         </div>
       )}
 
-      {/* Saved Dashboard Switcher Pills */}
+      {/* Saved Dashboard Switcher Pills & BI Studio Toolbar */}
       {dashboards.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {dashboards.map((d) => {
-              const isActive = d.id === activeDashboard?.id;
-              return (
-                <div
-                  key={d.id}
-                  className={cn(
-                    "group inline-flex items-center gap-1.5 rounded-full border pl-3 pr-2 py-1.5 text-xs transition-all cursor-pointer",
-                    isActive
-                      ? "bg-foreground text-background border-foreground font-medium shadow-sm"
-                      : "bg-card/60 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
-                  )}
-                  onClick={() => {
-                    setActiveId(d.id);
-                    setFilterValues({});
-                    setSectionFilter("all");
-                  }}
-                >
-                  <LayoutGrid className="w-3 h-3 shrink-0 opacity-75" />
-                  <span className="max-w-[210px] truncate">{d.title}</span>
-                  <span
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {dashboards.length > 2 && !restrictedToCustomGroups && (
+                <div className="relative">
+                  <Search className="w-3 h-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={pageSearch}
+                    onChange={(e) => setPageSearch(e.target.value)}
+                    placeholder="Find page…"
+                    className="h-8 w-32 rounded-full border border-border/60 bg-card/60 pl-7 pr-2.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-primary/40"
+                  />
+                </div>
+              )}
+              {visibleDashboards.map((d) => {
+                const isActive = d.id === activeDashboard?.id;
+                return (
+                  <div
+                    key={d.id}
                     className={cn(
-                      "text-[10px] tabular-nums px-1.5 rounded-full",
-                      isActive ? "bg-background/15 text-background" : "bg-secondary text-muted-foreground"
+                      "group inline-flex items-center gap-1.5 rounded-full border pl-3 pr-2 py-1.5 text-xs transition-all cursor-pointer",
+                      isActive
+                        ? "bg-foreground text-background border-foreground font-medium shadow-sm"
+                        : "bg-card/60 text-muted-foreground border-border/60 hover:text-foreground hover:border-border"
                     )}
+                    onClick={() => {
+                      setActiveId(d.id);
+                      if (!syncFiltersAcrossPages) {
+                        setFilterValues({});
+                        setCrossFilterLabel(null);
+                      }
+                      setSectionFilter("all");
+                      setUndoStack([]);
+                      setRedoStack([]);
+                    }}
                   >
-                    {d.spec.widgets.length}
-                  </span>
-                  {d.spec.generatedBy === "deterministic" ? (
-                    <ActionTooltip label="Auto-generated deterministically from schema metadata">
-                      <CheckCircle2 className={cn("w-3 h-3 shrink-0", isActive ? "text-emerald-400" : "text-emerald-500/80")} />
-                    </ActionTooltip>
-                  ) : (
-                    <ActionTooltip label="Built by AI Dashboard Agent using validated SQL blueprints">
-                      <Cpu className={cn("w-3 h-3 shrink-0", isActive ? "text-sky-300" : "text-primary/80")} />
-                    </ActionTooltip>
-                  )}
-                  {!d.isDefault && !restrictedToCustomGroups && (
-                    <ActionTooltip label="Delete this custom dashboard">
+                    <LayoutGrid className="w-3 h-3 shrink-0 opacity-75" />
+                    <span className="max-w-[190px] truncate">{d.title}</span>
+                    {d.isDefault && (
+                      <ActionTooltip label="Default landing page">
+                        <Star className={cn("w-2.5 h-2.5 shrink-0 fill-current", isActive ? "text-amber-300" : "text-amber-500")} />
+                      </ActionTooltip>
+                    )}
+                    <span
+                      className={cn(
+                        "text-[10px] tabular-nums px-1.5 rounded-full",
+                        isActive ? "bg-background/15 text-background" : "bg-secondary text-muted-foreground"
+                      )}
+                    >
+                      {d.spec.widgets.length}
+                    </span>
+                    {d.spec.generatedBy === "deterministic" ? (
+                      <ActionTooltip label="Auto-generated deterministically from schema metadata">
+                        <CheckCircle2 className={cn("w-3 h-3 shrink-0", isActive ? "text-emerald-400" : "text-emerald-500/80")} />
+                      </ActionTooltip>
+                    ) : (
+                      <ActionTooltip label="Built by AI Dashboard Agent using validated SQL blueprints">
+                        <Cpu className={cn("w-3 h-3 shrink-0", isActive ? "text-sky-300" : "text-primary/80")} />
+                      </ActionTooltip>
+                    )}
+                    {!d.isDefault && !restrictedToCustomGroups && (
+                      <ActionTooltip label="Delete this page">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(d.id);
+                          }}
+                          className={cn(
+                            "ml-0.5 p-0.5 rounded-full transition-colors",
+                            isActive
+                              ? "hover:bg-background/20 text-background/70 hover:text-background"
+                              : "hover:bg-destructive/15 text-muted-foreground/60 hover:text-destructive"
+                          )}
+                          aria-label={`Delete ${d.title}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </ActionTooltip>
+                    )}
+                  </div>
+                );
+              })}
+
+              {!restrictedToCustomGroups && (
+                <ActionTooltip label="Create a new page from a schema-aware BI template">
+                  <button
+                    type="button"
+                    onClick={handleOpenTemplates}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/50 bg-primary/[0.06] hover:bg-primary/12 px-3 py-1.5 text-[11px] font-medium text-primary transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Template Page
+                  </button>
+                </ActionTooltip>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+              {activeDashboard && !restrictedToCustomGroups && (
+                <>
+                  {/* Undo / Redo */}
+                  {editMode && (
+                    <div className="inline-flex items-center rounded-full border border-border/60 bg-card/60 p-0.5">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete(d.id);
-                        }}
-                        className={cn(
-                          "ml-0.5 p-0.5 rounded-full transition-colors",
-                          isActive
-                            ? "hover:bg-background/20 text-background/70 hover:text-background"
-                            : "hover:bg-destructive/15 text-muted-foreground/60 hover:text-destructive"
-                        )}
-                        aria-label={`Delete ${d.title}`}
+                        disabled={undoStack.length === 0}
+                        onClick={handleUndo}
+                        title="Undo layout change"
+                        className="p-1.5 rounded-full text-muted-foreground hover:text-foreground disabled:opacity-35"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={redoStack.length === 0}
+                        onClick={handleRedo}
+                        title="Redo layout change"
+                        className="p-1.5 rounded-full text-muted-foreground hover:text-foreground disabled:opacity-35"
+                      >
+                        <Redo2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Bookmarks popover */}
+                  <div className="relative">
+                    <ActionTooltip label="Save or restore filter & section bookmarks">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setBookmarksOpen((v) => !v);
+                          setExportOpen(false);
+                        }}
+                        className="h-8 rounded-full gap-1.5 text-xs px-3"
+                      >
+                        <Bookmark className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Bookmarks</span>
+                        {(activeDashboard.spec.pageMeta?.bookmarks?.length ?? 0) > 0 && (
+                          <span className="text-[10px] tabular-nums opacity-75">
+                            {activeDashboard.spec.pageMeta?.bookmarks?.length}
+                          </span>
+                        )}
+                      </Button>
+                    </ActionTooltip>
+                    {bookmarksOpen && (
+                      <div className="absolute right-0 top-10 z-40 w-72 rounded-2xl border border-border bg-card shadow-2xl p-3 space-y-2.5">
+                        <p className="text-xs font-semibold">Saved Bookmarks</p>
+                        <form onSubmit={handleSaveBookmark} className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={bookmarkDraft}
+                            onChange={(e) => setBookmarkDraft(e.target.value)}
+                            placeholder="Bookmark current view…"
+                            className="h-8 flex-1 min-w-0 rounded-lg border border-border bg-background px-2.5 text-xs"
+                          />
+                          <Button type="submit" size="sm" disabled={!bookmarkDraft.trim()} className="h-8 text-xs px-2.5">
+                            Save
+                          </Button>
+                        </form>
+                        <div className="space-y-1 max-h-48 overflow-y-auto">
+                          {(activeDashboard.spec.pageMeta?.bookmarks ?? []).length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground py-2 text-center">No bookmarks saved yet.</p>
+                          ) : (
+                            (activeDashboard.spec.pageMeta?.bookmarks ?? []).map((bm) => (
+                              <div key={bm.id} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-xs">
+                                <button
+                                  type="button"
+                                  className="flex-1 text-left truncate hover:text-primary font-medium"
+                                  onClick={() => {
+                                    setFilterValues(bm.filterValues);
+                                    setSectionFilter(bm.sectionFilter);
+                                    setBookmarksOpen(false);
+                                    toast.success(`Restored "${bm.name}".`);
+                                  }}
+                                >
+                                  {bm.name}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteBookmark(bm.id)}
+                                  className="text-muted-foreground hover:text-destructive"
+                                  aria-label="Delete bookmark"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Export popover */}
+                  <div className="relative">
+                    <ActionTooltip label="Export page as PDF, CSV, or JSON blueprint">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setExportOpen((v) => !v);
+                          setBookmarksOpen(false);
+                        }}
+                        className="h-8 rounded-full gap-1.5 text-xs px-3"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Export</span>
+                      </Button>
+                    </ActionTooltip>
+                    {exportOpen && (
+                      <div className="absolute right-0 top-10 z-40 w-52 rounded-xl border border-border bg-card shadow-2xl p-1.5 text-xs space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportOpen(false);
+                            window.print();
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-secondary/70 text-left"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-primary" />
+                          Print / Save as PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportExcel}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-secondary/70 text-left"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                          Export Excel Workbook (.xls)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportAllCsv}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-secondary/70 text-left"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
+                          Export All Data (CSV)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportJson}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-secondary/70 text-left"
+                        >
+                          <FileJson className="w-3.5 h-3.5 text-primary" />
+                          Export Spec (JSON)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Page Quick Actions: Duplicate / Set Default / Rename */}
+                  <ActionTooltip label="Add a commentary / note callout block to this page">
+                    <button
+                      type="button"
+                      onClick={handleAddTextBlock}
+                      className="h-8 w-8 rounded-full border border-border/60 bg-card/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                      aria-label="Add text block"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                    </button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Duplicate current page">
+                    <button
+                      type="button"
+                      onClick={handleDuplicatePage}
+                      className="h-8 w-8 rounded-full border border-border/60 bg-card/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                      aria-label="Duplicate page"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </ActionTooltip>
+                  {!activeDashboard.isDefault && (
+                    <ActionTooltip label="Set as default landing page">
+                      <button
+                        type="button"
+                        onClick={handleSetDefaultPage}
+                        className="h-8 w-8 rounded-full border border-border/60 bg-card/60 flex items-center justify-center text-muted-foreground hover:text-amber-500 hover:bg-secondary transition-colors"
+                        aria-label="Set as default page"
+                      >
+                        <Star className="w-3.5 h-3.5" />
                       </button>
                     </ActionTooltip>
                   )}
-                </div>
-              );
-            })}
+                  <ActionTooltip label="Rename current page">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenameDraft(activeDashboard.title);
+                        setRenamingPage((v) => !v);
+                      }}
+                      className="h-8 w-8 rounded-full border border-border/60 bg-card/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                      aria-label="Rename page"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </ActionTooltip>
+                  <ActionTooltip label={isFullscreen ? "Exit fullscreen" : "Fullscreen view"}>
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      className="h-8 w-8 rounded-full border border-border/60 bg-card/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                      aria-label="Toggle fullscreen"
+                    >
+                      {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
+                  </ActionTooltip>
+
+                  <ActionTooltip label="Drag-and-drop sections & charts, rename headings, resize width, or configure styles">
+                    <Button
+                      type="button"
+                      variant={editMode ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setEditMode((v) => !v)}
+                      className="h-8 rounded-full gap-1.5 text-xs"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      {editMode ? "Done Editing" : "Edit Charts"}
+                      {savingLayout && <Loader2 className="w-3 h-3 animate-spin" />}
+                    </Button>
+                  </ActionTooltip>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 ml-auto">
-            {activeDashboard && (
-              <p className="text-xs text-muted-foreground hidden 2xl:block truncate max-w-md">
-                {activeDashboard.description}
-              </p>
-            )}
-            {activeDashboard && !restrictedToCustomGroups && (
-              <ActionTooltip label="Drag-and-drop section headings and charts, rename sections, resize width, or hide charts">
-                <Button
-                  type="button"
-                  variant={editMode ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setEditMode((v) => !v)}
-                  className="h-8 rounded-full gap-1.5 text-xs"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  {editMode ? "Done Editing" : "Edit Charts"}
-                  {savingLayout && <Loader2 className="w-3 h-3 animate-spin" />}
-                </Button>
-              </ActionTooltip>
-            )}
-          </div>
+          {renamingPage && activeDashboard && (
+            <form onSubmit={handleRenameSubmit} className="flex items-center gap-2 max-w-md">
+              <input
+                type="text"
+                autoFocus
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                className="h-8 flex-1 rounded-lg border border-border bg-background px-3 text-xs"
+              />
+              <Button type="submit" size="sm" className="h-8 text-xs">Save</Button>
+              <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setRenamingPage(false)}>
+                Cancel
+              </Button>
+            </form>
+          )}
+
+          {crossFilterLabel && (
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-500">
+              <Filter className="w-3 h-3" />
+              <span>
+                Cross-filtered: <strong>{crossFilterLabel.label}</strong> = <code>{crossFilterLabel.value}</code>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  updateFilter(crossFilterLabel.filterId, { value: "" });
+                  setCrossFilterLabel(null);
+                }}
+                className="hover:text-foreground"
+                aria-label="Clear cross-filter"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -536,6 +1193,11 @@ export function AiDashboardWorkspace({
           onSectionFilterChange={setSectionFilter}
           onUpdateLayout={handleUpdateLayout}
           onRestoreTriggered={() => setBatchLoading(true)}
+          onConfigureWidget={(w) => {
+            setConfigError(null);
+            setConfigWidget(w);
+          }}
+          onCrossFilter={handleCrossFilter}
           renderFiltersBar={() =>
             activeDashboard.spec.filters.length > 0 ? (
               <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-sm overflow-hidden">
@@ -556,6 +1218,15 @@ export function AiDashboardWorkspace({
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <label className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer mr-1">
+                    <input
+                      type="checkbox"
+                      checked={syncFiltersAcrossPages}
+                      onChange={(e) => setSyncFiltersAcrossPages(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    Sync pages
+                  </label>
                   {hasActiveFilters && (
                     <ActionTooltip label="Reset all dashboard filters">
                       <button
@@ -635,6 +1306,18 @@ export function AiDashboardWorkspace({
                               aria-label={`${f.label} end date`}
                             />
                           </div>
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {(["7d", "30d", "90d", "ytd", "12m", "all"] as RelativeDatePreset[]).map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => updateFilter(f.id, resolveRelativeDatePreset(preset))}
+                                className="px-1.5 py-0.5 rounded bg-secondary/70 hover:bg-primary/15 hover:text-primary text-[9.5px] font-mono uppercase text-muted-foreground transition-colors"
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       );
                     }
@@ -663,6 +1346,81 @@ export function AiDashboardWorkspace({
                                 {opt}
                               </option>
                             ))}
+                          </select>
+                        </div>
+                      );
+                    }
+
+                    if (f.type === "numeric_range") {
+                      const isSet = Boolean(val.min || val.max);
+                      return (
+                        <div
+                          key={f.id}
+                          className={cn(
+                            "rounded-xl border px-3 py-2.5 bg-background/70 space-y-1.5 transition-colors",
+                            isSet ? "border-primary/40 bg-primary/[0.03]" : "border-border/60"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-muted-foreground capitalize truncate">
+                              {labelText}
+                            </span>
+                            {isSet && (
+                              <button
+                                type="button"
+                                onClick={() => updateFilter(f.id, { min: "", max: "" })}
+                                className="text-[10px] text-muted-foreground hover:text-foreground"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              value={val.min ?? ""}
+                              onChange={(e) => updateFilter(f.id, { min: e.target.value })}
+                              placeholder="Min"
+                              className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary/40"
+                            />
+                            <span className="text-muted-foreground/60 text-xs shrink-0">to</span>
+                            <input
+                              type="number"
+                              value={val.max ?? ""}
+                              onChange={(e) => updateFilter(f.id, { max: e.target.value })}
+                              placeholder="Max"
+                              className="h-8 flex-1 min-w-0 rounded-lg border border-border/70 bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary/40"
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (f.type === "boolean") {
+                      const isSet = Boolean(val.bool);
+                      return (
+                        <div
+                          key={f.id}
+                          className={cn(
+                            "rounded-xl border px-3 py-2.5 bg-background/70 space-y-1.5 transition-colors",
+                            isSet ? "border-primary/40 bg-primary/[0.03]" : "border-border/60"
+                          )}
+                        >
+                          <span className="block text-[11px] font-medium text-muted-foreground capitalize truncate">
+                            {labelText}
+                          </span>
+                          <select
+                            value={val.bool ?? ""}
+                            onChange={(e) =>
+                              updateFilter(f.id, {
+                                bool: (e.target.value || undefined) as "true" | "false" | undefined,
+                              })
+                            }
+                            className="h-8 w-full rounded-lg border border-border/70 bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary/40"
+                          >
+                            <option value="">All</option>
+                            <option value="true">True</option>
+                            <option value="false">False</option>
                           </select>
                         </div>
                       );
@@ -718,6 +1476,120 @@ export function AiDashboardWorkspace({
           )}
         </div>
       )}
+
+      {/* Schema-Aware Template Picker Modal */}
+      <AnimatePresence>
+        {templatesOpen && (
+          <>
+            <motion.button
+              key="tpl-backdrop"
+              type="button"
+              aria-label="Close templates"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setTemplatesOpen(false)}
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px]"
+            />
+            <motion.div
+              key="tpl-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Create Dashboard Page from Template"
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100vw-2rem)] max-w-3xl max-h-[82vh] overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-primary/12 border border-primary/25 flex items-center justify-center">
+                    <LayoutTemplate className="w-4 h-4 text-primary" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold tracking-tight">Create Page from Template</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Schema-matched starting points using your real tables, columns &amp; verified FKs.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTemplatesOpen(false)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {templatesLoading ? (
+                <div className="py-12 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                  Matching templates against your schema…
+                </div>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3.5">
+                  {templates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className={cn(
+                        "rounded-xl border p-4 flex flex-col justify-between gap-3",
+                        tpl.recommended ? "border-emerald-500/40 bg-emerald-500/[0.04]" : "border-border bg-background/60"
+                      )}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">{tpl.name}</span>
+                          {tpl.recommended && (
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                              Recommended
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-relaxed">{tpl.description}</p>
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {tpl.defaultCharts.map((c) => (
+                            <span key={c} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                        {tpl.matchedTables && tpl.matchedTables.length > 0 && (
+                          <p className="text-[10px] font-mono text-muted-foreground/80 truncate pt-0.5">
+                            matches: {tpl.matchedTables.join(", ")}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={creatingTemplateId !== null}
+                        onClick={() => handleCreateFromTemplate(tpl.id)}
+                        className="h-8 text-xs w-full gap-1.5"
+                      >
+                        {creatingTemplateId === tpl.id ? (
+                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Creating…</>
+                        ) : (
+                          <><Plus className="w-3.5 h-3.5" /> Create Page</>
+                        )}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Contextual Visualization Configuration Drawer */}
+      <WidgetConfigDrawer
+        widget={configWidget}
+        saving={savingWidget}
+        error={configError}
+        onClose={() => setConfigWidget(null)}
+        onSave={handleSaveWidgetConfig}
+      />
 
       {/* Floating Green AI Dashboard Architect Panel & Launcher */}
       {!restrictedToCustomGroups && (
@@ -832,6 +1704,37 @@ export function AiDashboardWorkspace({
                 </div>
               )}
 
+              {activeDashboard && (
+                <div className="mb-3 inline-flex items-center rounded-full border border-border/70 bg-background/60 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setArchitectMode("create")}
+                    className={cn(
+                      "px-3 py-1 rounded-full font-medium transition-colors inline-flex items-center gap-1.5",
+                      architectMode === "create"
+                        ? "bg-emerald-500 text-emerald-950"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Plus className="w-3 h-3" />
+                    New Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setArchitectMode("edit")}
+                    className={cn(
+                      "px-3 py-1 rounded-full font-medium transition-colors inline-flex items-center gap-1.5",
+                      architectMode === "edit"
+                        ? "bg-emerald-500 text-emerald-950"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    Edit This Page
+                  </button>
+                </div>
+              )}
+
               <form onSubmit={handleGenerate} className="flex flex-col sm:flex-row gap-2.5">
                 <div className="relative flex-1">
                   <input
@@ -840,20 +1743,29 @@ export function AiDashboardWorkspace({
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     disabled={generating}
-                    placeholder="Ask the AI agent to build any custom dashboard (e.g., 'Complete revenue, FK join rankings & correlations')…"
+                    placeholder={
+                      architectMode === "edit"
+                        ? "Edit active page (e.g., 'switch palette to emerald', 'turn salary chart into waterfall', 'make this page compact', 'enable data bars')…"
+                        : "Ask the AI agent to build any custom dashboard (e.g., 'Complete revenue, FK join rankings & correlations')…"
+                    }
                     className="w-full h-11 rounded-xl border border-border/70 bg-background/85 pl-4 pr-4 text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500/45 transition-all"
                   />
                 </div>
-                <ActionTooltip label="Ask the AI Dashboard Agent to design and save an unrestricted multi-section dashboard from your Data Dictionary">
+                <ActionTooltip label={architectMode === "edit" ? "Apply natural-language edit directly to the current dashboard page" : "Ask the AI Dashboard Agent to design and save an unrestricted multi-section dashboard from your Data Dictionary"}>
                   <Button
                     type="submit"
-                    disabled={generating || (!prompt.trim() && !hasFocusSelection)}
+                    disabled={generating || (!prompt.trim() && !(architectMode === "create" && hasFocusSelection))}
                     className="h-11 px-5 rounded-xl gap-2 shrink-0 font-medium bg-emerald-500 hover:bg-emerald-400 text-emerald-950 shadow-sm"
                   >
                     {generating ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Architecting…
+                        {architectMode === "edit" ? "Applying…" : "Architecting…"}
+                      </>
+                    ) : architectMode === "edit" ? (
+                      <>
+                        <Wand2 className="w-4 h-4" />
+                        Apply Edit
                       </>
                     ) : (
                       <>
@@ -968,7 +1880,8 @@ export function AiDashboardWorkspace({
         )}
       </AnimatePresence>
 
-      {/* Floating Green AI Launcher Button */}
+      {/* Floating Green AI Launcher Button (hidden while config drawer or template modal is open) */}
+      {!configWidget && !templatesOpen && (
       <ActionTooltip
         side="left"
         disabled={architectOpen}
@@ -1011,6 +1924,7 @@ export function AiDashboardWorkspace({
           )}
         </motion.button>
       </ActionTooltip>
+      )}
       </>
       )}
     </div>
