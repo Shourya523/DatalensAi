@@ -32,7 +32,7 @@ flowchart LR
     end
 
     subgraph Experience["4. Unified Workspace"]
-        D1["AI Dashboard Architect\n(12 Tools + Per-Chart Q&A)"]
+        D1["BI Dashboard Studio\n(20 Widgets + Templates + Drill-Down)"]
         D2["Unified SQL Studio\n(Visual FK Canvas + SQL + AI + Charts)"]
         D3["Streaming RAG Chat\n(Inline Read-Only SQL)"]
         D4["Quality, EXPLAIN,\nChanges & Impact"]
@@ -79,7 +79,7 @@ sequenceDiagram
     User->>App: Ask question / Build dashboard / Visual SQL
     App->>AI: Structural metadata ONLY (zero rows)
     AI-->>App: Descriptions, diagram plan, or read-only SQL blueprint
-    App->>App: AST & snapshot validation + read-only + LIMIT + timeout
+    App->>App: Comment/literal-aware read-only SQL check + snapshot + LIMIT + timeout
     App->>DB: Execute parameterized read-only query (pooled)
     DB-->>App: Rows (memory only — never stored or sent to AI)
     App-->>User: Live rows + local aggregate stats (cached in L1 LRU)
@@ -138,13 +138,15 @@ Merged the legacy Text-to-SQL Studio and Query Runner into one full-width, borde
 - **Step 2 — AI Understanding & Enrichment** (`/connect/review/[connectionId]`): unified **`A–G` pill tabs + `2/3` editor / `1/3` sticky Live Review Summary** layout matching Step 3, editable overview/domains/table & column meanings/relationships/metrics/business rules/ambiguities/extra context, **deterministic low-confidence explanations** (`explainTableConfidence()`, `explainColumnConfidence()`) explaining *why* a table or column needs review, revision history, and explicit approval with idempotent glossary/metric upserts.
 - **Step 3 — Dashboard Intent & Analytics Configuration** (`/connect/dashboard-intent/[connectionId]`): 7-section consultation (`A–G`: Objectives + AI Goal Interpreter, **Tables & Joins** combination builder, Audience & **Department-Wise RBAC**, Visualization types with live **detail-level hover previews**, Metrics & calculations, Dimensions & time range, Final layout/filters) synced into the dashboard generator.
 
-### 4. AI Dashboard Architect (`/dashboard`)
-- **Floating green AI Architect launcher** (`bottom-6 right-6`) expanding into the full architect dialog with `Zero-Row Privacy`, `Rebuild All`, `Refresh`, prompt input, starter chips, and **`Tables & Combinations`** builder — keeping dashboards clean and uncluttered at the top.
-- **12-tool agent** (`get_data_dictionary`, `validate_widget_sql`, `add_dashboard_filter`, plus 9 chart tools: `kpi`, `bar`, `line`, `area`, `pie`, `scatter`, `radar`, `composed`, `table`).
-- **Data Focus & Table Combination Builder**: pick **priority tables**, **preferred columns/features**, and **custom focus tags**, plus quick-add verified FKs or compose custom `INNER`/`LEFT`/`RIGHT` table joins mapped to your preferred chart/table type — available in both Stage 2 onboarding and inside the floating AI Architect panel.
-- Consumes **both** Stage 1 approved understanding and Stage 2 intent config.
-- **Smart global parameterized filters** (`$1` / `?`): depth-0 SQL clause injection (CTE/subquery/`WHERE ... OR ...` safe), 3-part `schema.table.column` → real SQL `alias.column` resolution, runtime auto-binding for previously saved dashboards, case-insensitive `search` matching (`ILIKE` / `LOWER LIKE`), and `250ms` typing debounce.
-- **Rebuild All** and **per-chart "Ask this Chart" Q&A** (aggregate stats only).
+### 4. Multi-Page BI Workspace & AI Dashboard Studio (`/dashboard` & `/dashboard/custom`)
+- **20 Visualization & Widget Types**: `kpi`, `bar`, `hbar`, `stacked_bar`, `line`, `area`, `stacked_area`, `pie`, `donut` (centered total), `scatter`, `radar`, `composed`, `funnel`, `gauge`, `treemap`, `heatmap`, `waterfall`, `matrix` (**Pivot Matrix** with sticky headers/cols, subtotals, grand total, color scale & data bars), `table` (search, sort, col visibility, pagination, CSV export, conditional data bars), and `text` callout blocks.
+- **Widget Configuration Drawer** (`WidgetConfigDrawer.tsx`): slide-over inspector with live preview, chart type switching, title/subtitle/span/format/decimals/palette/legend/grid/accent border/dataBars/colorScale/lock/textContent, and SQL editor.
+- **Multi-Page Studio & Templates**: 6 schema-aware BI templates (`executive-overview`, `sales-revenue`, `financial-performance`, `hr-people`, `inventory-ops`, `customer-insights`), page search, Rename, Duplicate, Set Default, Undo/Redo, Bookmarks, Fullscreen, **`+ Text Block`**, and server-side plan entitlements (`DATALENS_DEFAULT_PLAN=free|premium`, default `premium` during beta).
+- **Drag-and-Drop Editing & Custom Dashboard Groups** (`/dashboard/custom/*`): drag-and-drop section/chart reordering, drag-to-resize, Overview edit mode, custom dashboard groups with drag-and-drop RBAC member pool, SQL query pinning, and live auto-refresh.
+- **Floating green AI Architect launcher** (`bottom-6 right-6`) with **`New Dashboard | Edit This Page`** toggle (live natural-language editing of the active page), `Zero-Row Privacy`, `Rebuild All`, `Refresh`, starter chips, and **`Tables & Combinations`** builder.
+- **Interactive Analytics & Global Filters**: inline **`Y | Q | M | D`** temporal drill-down (PostgreSQL, MySQL, Snowflake), **Relative Date presets** (`7d | 30d | 90d | ytd | 12m | all`), **Global Filter Sync** (`Sync pages`), chart-click **cross-filtering**, depth-0 parameterized filters (`$1` / `?`) including **`numeric_range`** (`min`/`max`) and **`boolean`**, 3-part `schema.table.column` → real SQL `alias.column` resolution, runtime auto-binding, case-insensitive `search`, and `250ms` typing debounce.
+- **Export Menu**: Print/PDF, zero-dependency multi-sheet **Excel Workbook (`.xls`)**, CSV, and JSON spec.
+- **Per-chart "Ask this Chart" Q&A** (aggregate stats only).
 
 ### 5. Hybrid RAG Chat Agent (`/dashboard/chat/[connectionId]`)
 - Streaming Vercel AI SDK v6 + **Gemini 2.5 Flash** over **PostgreSQL `pgvector`** (`1024`-dim HNSW + BM25 + Reciprocal Rank Fusion + 1-hop FK expansion).
@@ -172,7 +174,9 @@ Merged the legacy Text-to-SQL Studio and Query Runner into one full-width, borde
 | `/connect` | Hybrid cloud, local, Local Bridge, `.sql` upload & Excel/CSV onboarding |
 | `/connect/review/[connectionId]` | Stage 1: AI Understanding & Enrichment review |
 | `/connect/dashboard-intent/[connectionId]` | Stage 2: Dashboard Intent & Analytics configuration |
-| `/dashboard` | AI Dashboard Architect (default workspace) |
+| `/dashboard` | Multi-Page BI Workspace & AI Dashboard Studio (default workspace) |
+| `/dashboard/custom` | Custom Dashboard Groups builder & RBAC member pool |
+| `/dashboard/custom/[dashboardId]` | Custom dashboard view with query pinning & auto-refresh |
 | `/dashboard/visual-studio/[connectionId]` | Unified **SQL Studio** (Visual + SQL + AI + Results + Chart) |
 | `/dashboard/studio/[connectionId]` | Redirects to `/dashboard/visual-studio/[connectionId]` |
 | `/dashboard/chat/[connectionId]` | Streaming Zero-Row Privacy Chat Agent (with inline SQL) |
@@ -280,15 +284,23 @@ npm run build
 ```
 
 Latest verified results:
-- **115/115** unit tests passing across **36 suites** (`22` test files)
+- **126/126** unit tests passing across **41 suites** (`24` test files)
 - `npx tsc --noEmit` → **`TSC_EXIT=0`**
-- `npm run build` → **`20/20`** static pages generated cleanly
+- `npm run build` → **`21/21`** static pages generated cleanly
 
 ---
 
 ## Changelog / Release Updates
 
 Full version history is also maintained in [CHANGELOG.md](CHANGELOG.md).
+
+### `v2.4.0` — Multi-Page BI Studio, 20 Widget Types, Drill-Down, Pivot Matrix, Custom Groups & Editorial Landing
+- **Expanded BI Dashboard Studio to 20 Widget Types**: added `hbar`, `stacked_bar`, `stacked_area`, `donut` (centered total), `funnel`, `gauge`, `treemap` (`<CustomTreemapCell />`), `heatmap`, `waterfall`, `matrix` (`PivotMatrixWidget` with subtotals, grand total, color scale & data bars), upgraded `table` (search, sort, col visibility, pagination, CSV export, data bars), and `text` callout blocks — persisted in `ai_dashboards.spec` JSONB with zero DB migrations.
+- **Added `WidgetConfigDrawer`, Templates, Bookmarks & AI Page Editing**: slide-over inspector with live preview, 6 schema-aware BI templates, page search/Rename/Duplicate/Set Default, Undo/Redo, Bookmarks, Fullscreen, **`+ Text Block`**, **`New Dashboard | Edit This Page`** live natural-language editing, Excel (`.xls`) / CSV / JSON / Print export, and server-side plan entitlements (`DATALENS_DEFAULT_PLAN`).
+- **Added Interactive Power BI Analytics**: inline **`Y | Q | M | D`** temporal drill-down (Postgres/MySQL/Snowflake), **Relative Date presets**, **Global Filter Sync**, parameterized `numeric_range` & `boolean` filters, and chart-click **cross-filtering**.
+- **Added Drag-and-Drop Dashboard Editing & Custom Dashboard Groups**: section/chart reordering, drag-to-resize, Overview edit mode, custom dashboard groups (`/dashboard/custom/*`) with drag-and-drop RBAC member pool, SQL query pinning, and live auto-refresh.
+- **Restructured Landing Page & Polished Header/Drawer UI**: editorial sections below the original hero (`ProductWorkbench`, `SemanticLayerSection`, `PrivacyBento`, `OnboardingTimeline`, `FaqSection`, etc.) with honest read-only SQL wording; cleaned `/dashboard` header (no trailing `Sparkles` icon, truncated name) and fixed `WidgetConfigDrawer` z-index so **`Save Changes`** is always visible.
+- **Verification**: **`126/126`** unit tests passing across **`41` suites**, **`21/21`** static pages generated cleanly.
 
 ### `v2.3.0` — Floating AI Architect, Persistent Sidebar, Navigation Progress, Filter Engine Fix & Department RBAC Board
 - **Added Floating Green AI Dashboard Architect**: moved the inline top card on `/dashboard` into a glowing emerald floating launcher (`bottom-6 right-6`) with smooth spring-animated expansion, auto-focused prompt box, `Esc`/backdrop dismiss, active focus badge, and embedded **`Tables & Combinations`** builder.
