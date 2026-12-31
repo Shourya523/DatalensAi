@@ -153,7 +153,19 @@ Merged the legacy Text-to-SQL Studio and Query Runner into one full-width, borde
 - 11-intent routing + glossary synonym injection.
 - **Custom Markdown & table rendering** (no raw LaTeX leaks) + **inline read-only SQL execution** directly inside chat responses (`DB → browser`, zero rows returned to the LLM).
 
-### 6. Intelligence, Engineering & Governance Suite
+### 6. Interactive Knowledge Graph Explorer & Studio (`/dashboard/knowledge-graph/[connectionId]`)
+- **Search-First Progressive Exploration**: calm full-screen canvas inspired by Neo4j Bloom, Kumu, Linkurious, and Obsidian — neutral theme-matched surfaces (light & dark mode), comfortable default zoom (`padding: 0.34`, `maxZoom: 0.82`), **`Ctrl+K`** ranked search across tables/columns/relationships/metrics/rules/terms, and dynamic executable exploration prompts grounded strictly in your schema.
+- **Three Synchronized Views**: switch seamlessly between **Graph**, **Schema** (expandable columns, PK/FK badges, descriptions), and **Relations** (filterable origins, plain-English meanings, cardinality, verify toggle).
+- **Focus Mode & Shortest Path**: depth-bounded neighborhood exploration (`1 hop` / `2 hops` / `Exit focus`) and BFS shortest-path highlighting without mutating the underlying graph.
+- **Contextual Editing, Versioning & Global Publishing**: hidden-by-default right inspector (`Overview | Properties | AI | Actions` incl. custom properties, duplicate, merge, split, hide, find refs, delete with impact warning), relationship controls (display label, flip direction, cardinality `1:1|1:N|N:1|N:M`, importance, bidirectional, AI reasoning toggle, evidence), **5 layout algorithms** (`force`, `hierarchical`, `radial`, `circular`, `grid`), separated **Draft vs Published** snapshots, health validation, immutable version history, diff compare, rollback, saved views, and optional zero-row-safe **Ask about this graph** drawer — zero DB migrations.
+
+### 7. Interactive Onboarding & Guided Product Tours
+- **11 Page-Specific Tutorials**: automatic first-visit guided tours for `welcome-platform`, `dashboard`, `data-sources` (`/connect`), `knowledge-graph`, `ai-schema-chat`, `visual-sql-studio`, `data-dictionary`, `semantic-intelligence`, `data-quality`, `lineage`, and `settings` using stable `data-tour` selectors.
+- **Spotlight Overlay & Smart Positioning**: smooth SVG cutout spotlight, auto-scroll into view, viewport edge clamping/flipping, missing-target fallback, keyboard shortcuts (`Escape`, `ArrowLeft`, `ArrowRight`), and `Don't show page tutorials automatically`.
+- **Welcome Modal, Learning Center & Contextual Help**: one-time Welcome modal on `/dashboard`, persistent **Learn** button in the sidebar (`x/11` progress) with `All | Recommended | Uncompleted | Completed` filters and non-destructive Replay, plus reusable `?` **ContextualHelp** popovers.
+- **Zero-Migration Per-User Persistence**: independent per-page completion state stored in `audit_logs` (`userId`-scoped, `connectionId IS NULL`), synced across tabs with `localStorage`.
+
+### 8. Intelligence, Engineering & Governance Suite
 - **Semantic Intelligence Center** (`/dashboard/intelligence/[connectionId]`): entity categories, domain grouping, review queue, coverage metrics.
 - **Business Glossary** (`/dashboard/glossary/[connectionId]`) & **Metric Registry** (`/dashboard/metrics/[connectionId]`): synonyms, formulas, circular-dependency & blast-radius checks.
 - **SQL Performance Center** (`/dashboard/performance/[connectionId]`): native PostgreSQL & MySQL `EXPLAIN` JSON plan analyzer + index trade-offs.
@@ -181,6 +193,7 @@ Merged the legacy Text-to-SQL Studio and Query Runner into one full-width, borde
 | `/dashboard/studio/[connectionId]` | Redirects to `/dashboard/visual-studio/[connectionId]` |
 | `/dashboard/chat/[connectionId]` | Streaming Zero-Row Privacy Chat Agent (with inline SQL) |
 | `/dashboard/intelligence/[connectionId]` | Semantic Intelligence Center |
+| `/dashboard/knowledge-graph/[connectionId]` | Interactive **Knowledge Graph Explorer & Studio** (Graph · Schema · Relations) |
 | `/dashboard/tables/[id]` | Schema explorer & 3-column AI Data Dictionary |
 | `/dashboard/tables/[id]/document` | Fullscreen Reference Manual portal |
 | `/dashboard/glossary/[connectionId]` | Business Glossary |
@@ -276,7 +289,7 @@ Run the unit tests, typecheck, and production build:
 
 ```bash
 # Full unit test suite
-npx tsx --test src/lib/intelligence/__tests__/*.test.ts src/lib/security/__tests__/*.test.ts src/lib/cache/__tests__/*.test.ts
+npx tsx --test src/lib/intelligence/__tests__/*.test.ts src/lib/security/__tests__/*.test.ts src/lib/cache/__tests__/*.test.ts src/lib/onboarding/__tests__/*.test.ts
 
 # Typecheck & production build
 npx tsc --noEmit
@@ -284,7 +297,7 @@ npm run build
 ```
 
 Latest verified results:
-- **126/126** unit tests passing across **41 suites** (`24` test files)
+- **141/141** unit tests passing across **43 suites**
 - `npx tsc --noEmit` → **`TSC_EXIT=0`**
 - `npm run build` → **`21/21`** static pages generated cleanly
 
