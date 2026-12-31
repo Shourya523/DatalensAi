@@ -63,9 +63,51 @@ function isPrivateOrInternalHost(host: string): boolean {
   );
 }
 
+function normalizeDatabaseIdentity(uri: string): {
+  host: string;
+  port: string;
+  database: string;
+} | null {
+  try {
+    const parsed = new URL(uri.trim());
+    const protocol = parsed.protocol.replace(/:$/, "").toLowerCase();
+    if (!protocol.startsWith("postgres")) return null;
+    const host = normalizeHostname(parsed.hostname);
+    if (!host) return null;
+    const port = parsed.port || "5432";
+    const database = parsed.pathname.replace(/^\/+/, "").split("/")[0]?.trim().toLowerCase() || "";
+    return { host, port, database };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Guards server-side direct connection attempts against SSRF to metadata or internal/private hosts.
+ * Returns true if two PostgreSQL connection URIs target the exact same host, port, and database.
+ */
+export function isSameDatabaseTarget(candidateUri: string, referenceUri: string): boolean {
+  const a = normalizeDatabaseIdentity(candidateUri);
+  const b = normalizeDatabaseIdentity(referenceUri);
+  if (!a || !b) return false;
+  return a.host === b.host && a.port === b.port && a.database === b.database;
+}
+
+/**
+ * Returns true when `candidateUri` points to DataLens's own internal application/payment PostgreSQL database.
+ */
+export function isInternalAppDatabaseUri(candidateUri: string): boolean {
+  const internals = [process.env.DATABASE_URL, process.env.DATALENS_DATABASE_URL]
+    .map((v) => (v || "").trim())
+    .filter(Boolean);
+
+  return internals.some((internalUri) => isSameDatabaseTarget(candidateUri, internalUri));
+}
+
+/**
+ * Guards server-side direct connection attempts against SSRF to metadata or internal/private hosts,
+ * and prevents connecting DataLens's own internal app/payment database as a user or demo source.
  * - Cloud metadata / link-local / unspecified hosts are ALWAYS blocked.
+ * - Internal app/payment database (`DATABASE_URL` / `DATALENS_DATABASE_URL`) is ALWAYS blocked.
  * - Loopback & RFC1918 private hosts are blocked in production/hosted environments
  *   unless ALLOW_PRIVATE_DB_HOSTS="true" is explicitly configured.
  */
@@ -89,6 +131,13 @@ export function assertAllowedDirectConnectionHost(
     return {
       allowed: false,
       error: `${label} host "${host}" is blocked for security (link-local / metadata endpoint).`,
+    };
+  }
+
+  if (label !== "Neo4j" && isInternalAppDatabaseUri(uri)) {
+    return {
+      allowed: false,
+      error: "Connecting DataLens's internal application or payment database as a data source is not allowed.",
     };
   }
 

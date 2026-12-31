@@ -7,7 +7,11 @@ import {
 } from "@/src/db/schema";
 import { auth } from "@/src/lib/auth-server";
 import { decryptCredential, redactUri } from "./credentials";
-import { classifyConnectionEnvironment, type ConnectionEnvironment } from "./network";
+import {
+  classifyConnectionEnvironment,
+  isInternalAppDatabaseUri,
+  type ConnectionEnvironment,
+} from "./network";
 import {
   ALL_SIDEBAR_FEATURE_KEYS,
   hasMinRole,
@@ -93,7 +97,15 @@ export async function getCurrentSessionUserId(): Promise<string | null> {
 }
 
 export function getDemoFallbackUri(): string {
-  return (process.env.FALLBACK_DATABASE_URL || "").trim();
+  const demoUri = (process.env.FALLBACK_DATABASE_URL || "").trim();
+  if (!demoUri) return "";
+  if (isInternalAppDatabaseUri(demoUri)) {
+    console.warn(
+      "[Security] Blocked FALLBACK_DATABASE_URL because it matches the internal application/payment database."
+    );
+    return "";
+  }
+  return demoUri;
 }
 
 export function toSafeConnectionDTO(
@@ -353,6 +365,18 @@ export async function resolveAuthorizedConnection(
       roleName,
       allowedFeatures,
     };
+  }
+
+  if (
+    !needsReconnect &&
+    !storedUri.startsWith("schema-upload://") &&
+    !storedUri.startsWith("local-bridge://") &&
+    isInternalAppDatabaseUri(storedUri)
+  ) {
+    console.warn(
+      `[Security] Blocked stored connection ${conn.id}: targets internal application/payment database.`
+    );
+    return null;
   }
 
   const dialect = needsReconnect
