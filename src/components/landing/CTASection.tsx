@@ -201,7 +201,7 @@ export default function CTASection() {
                 }}
                 whileTap={{ scale: isSelected ? 1.01 : 0.99 }}
                 className={cn(
-                  "group relative rounded-2xl flex flex-col justify-between text-left cursor-pointer transition-[padding,min-height,background-color,border-color,box-shadow] duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  "group relative rounded-2xl flex flex-col text-left cursor-pointer transition-[padding,min-height,background-color,border-color,box-shadow] duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   isSelected
                     ? "p-8 md:py-11 min-h-[470px] bg-muted/55 dark:bg-card/90 border-[1.5px] border-foreground shadow-xl shadow-black/5 dark:shadow-black/30 z-10"
                     : "p-7 min-h-[415px] bg-background/95 dark:bg-card/40 border border-border/80 hover:border-foreground/45 hover:shadow-lg hover:shadow-black/5"
@@ -238,8 +238,25 @@ export default function CTASection() {
                     </AnimatePresence>
                   </div>
 
+                  {/* Pill CTA Button directly under price */}
+                  <div className="mt-5">
+                    <Link
+                      href={`/plans?plan=${plan.id}&billing=${billing}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className={cn(
+                        "inline-flex w-full h-11 items-center justify-center gap-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 shadow-sm",
+                        isSelected
+                          ? "bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100"
+                          : "bg-zinc-100 text-zinc-900 border border-border/70 hover:bg-zinc-200 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                      )}
+                    >
+                      <span>{plan.landingCtaLabel}</span>
+                      <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                    </Link>
+                  </div>
+
                   {/* Feature List with Filled Check Circles */}
-                  <ul className="mt-6 space-y-3">
+                  <ul className="mt-6 pt-5 border-t border-border/60 space-y-3">
                     {plan.features.slice(0, 5).map((feat) => (
                       <li
                         key={feat.text}
@@ -259,23 +276,6 @@ export default function CTASection() {
                       </li>
                     ))}
                   </ul>
-                </div>
-
-                {/* Pill CTA Button matching Get Starter >, Get Pro >, Get Business >, Contact Sales > */}
-                <div className="mt-8 pt-2">
-                  <Link
-                    href={`/plans?plan=${plan.id}&billing=${billing}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className={cn(
-                      "inline-flex w-full h-11 items-center justify-center gap-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 shadow-sm",
-                      isSelected
-                        ? "bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100"
-                        : "bg-zinc-100 text-zinc-900 border border-border/70 hover:bg-zinc-200 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
-                    )}
-                  >
-                    <span>{plan.landingCtaLabel}</span>
-                    <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-                  </Link>
                 </div>
               </motion.div>
             );
