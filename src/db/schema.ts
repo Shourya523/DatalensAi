@@ -519,3 +519,230 @@ export const dashboardIntents = pgTable("dashboard_intents", {
 }, (t) => [
   index("idx_dashboard_intents_conn").on(t.connectionId),
 ]);
+
+// =====================================================================
+// PHASE 1–3: AI Gateway, Global Credit Ledger & Benchmark Lab
+// =====================================================================
+
+export const subscriptionPlans = pgTable("subscription_plans", {
+  id: text("id").primaryKey(), // free | starter | pro | business | enterprise
+  name: text("name").notNull(),
+  monthlyPriceUsd: real("monthly_price_usd").notNull().default(0),
+  monthlyCreditAllowance: integer("monthly_credit_allowance").notNull().default(1000),
+  hourlyRateLimit: integer("hourly_rate_limit").notNull().default(30),
+  dailyCreditCap: integer("daily_credit_cap").notNull().default(500),
+  maxConcurrentAiOps: integer("max_concurrent_ai_ops").notNull().default(2),
+  maxOperationCostCredits: integer("max_operation_cost_credits").notNull().default(500),
+  databaseLimit: integer("database_limit").notNull().default(2),
+  rolloverEnabled: boolean("rollover_enabled").notNull().default(false),
+  creditExpiryDays: integer("credit_expiry_days").notNull().default(30),
+  topUpEnabled: boolean("top_up_enabled").notNull().default(true),
+  byokAllowed: boolean("byok_allowed").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const creditWallets = pgTable("credit_wallets", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  planId: text("plan_id").notNull().default("free"),
+  balanceCredits: integer("balance_credits").notNull().default(1000),
+  reservedCredits: integer("reserved_credits").notNull().default(0),
+  lifetimeGrantedCredits: integer("lifetime_granted_credits").notNull().default(1000),
+  lifetimeConsumedCredits: integer("lifetime_consumed_credits").notNull().default(0),
+  byokEnabled: boolean("byok_enabled").notNull().default(false),
+  version: integer("version").notNull().default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  unique("unique_credit_wallet_user").on(t.userId),
+  index("idx_credit_wallets_workspace").on(t.workspaceId),
+]);
+
+export const subscriptionAllowances = pgTable("subscription_allowances", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  walletId: text("wallet_id").notNull().references(() => creditWallets.id, { onDelete: "cascade" }),
+  planId: text("plan_id").notNull().references(() => subscriptionPlans.id),
+  allowanceCredits: integer("allowance_credits").notNull(),
+  grantedAt: timestamp("granted_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+  status: text("status").notNull().default("active"), // active | expired | superseded
+}, (t) => [
+  index("idx_sub_allowances_wallet").on(t.walletId),
+]);
+
+export const billingPeriods = pgTable("billing_periods", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  walletId: text("wallet_id").notNull().references(() => creditWallets.id, { onDelete: "cascade" }),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  allowanceCredits: integer("allowance_credits").notNull().default(0),
+  rolloverCredits: integer("rollover_credits").notNull().default(0),
+  usedCredits: integer("used_credits").notNull().default(0),
+  status: text("status").notNull().default("open"), // open | closed
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_billing_periods_wallet_start").on(t.walletId, t.periodStart),
+]);
+
+export const creditReservations = pgTable("credit_reservations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  walletId: text("wallet_id").notNull().references(() => creditWallets.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  operationType: text("operation_type").notNull(),
+  estimatedCredits: integer("estimated_credits").notNull(),
+  actualCredits: integer("actual_credits"),
+  status: text("status").notNull().default("reserved"), // reserved | settled | refunded | expired
+  expiresAt: timestamp("expires_at").notNull(),
+  settledAt: timestamp("settled_at"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_credit_res_wallet_status").on(t.walletId, t.status),
+]);
+
+export const creditTransactions = pgTable("credit_transactions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  walletId: text("wallet_id").notNull().references(() => creditWallets.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  reservationId: text("reservation_id").references(() => creditReservations.id, { onDelete: "set null" }),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  type: text("type").notNull(), // grant | reservation | settlement | refund | topup | adjustment | expiry
+  amountCredits: integer("amount_credits").notNull(), // positive=credit, negative=debit
+  balanceAfter: integer("balance_after").notNull(),
+  operationType: text("operation_type"),
+  reason: text("reason").notNull(),
+  actorUserId: text("actor_user_id"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_credit_tx_wallet_created").on(t.walletId, t.createdAt),
+]);
+
+export const creditUsage = pgTable("credit_usage", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  walletId: text("wallet_id").references(() => creditWallets.id, { onDelete: "set null" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  connectionId: text("connection_id"),
+  reservationId: text("reservation_id").references(() => creditReservations.id, { onDelete: "set null" }),
+  operationType: text("operation_type").notNull(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  qualityTier: text("quality_tier").notNull().default("balanced"),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  embeddingTokens: integer("embedding_tokens").notNull().default(0),
+  providerCostUsd: real("provider_cost_usd").notNull().default(0),
+  marginMultiplier: real("margin_multiplier").notNull().default(2.5),
+  creditsCharged: integer("credits_charged").notNull().default(0),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  fallbackUsed: boolean("fallback_used").notNull().default(false),
+  byokUsed: boolean("byok_used").notNull().default(false),
+  status: text("status").notNull().default("success"), // success | error | refunded
+  errorMessage: text("error_message"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_credit_usage_user_created").on(t.userId, t.createdAt),
+  index("idx_credit_usage_op").on(t.operationType, t.createdAt),
+]);
+
+export const creditPricingRules = pgTable("credit_pricing_rules", {
+  operationType: text("operation_type").primaryKey(),
+  displayName: text("display_name").notNull(),
+  isBillable: boolean("is_billable").notNull().default(true),
+  defaultTier: text("default_tier").notNull().default("balanced"), // fast | balanced | reasoning
+  marginMultiplier: real("margin_multiplier").notNull().default(2.5),
+  creditValueUsd: real("credit_value_usd").notNull().default(0.001), // 1 credit = $0.001
+  flatComputeFeeUsd: real("flat_compute_fee_usd").notNull().default(0),
+  minCredits: integer("min_credits").notNull().default(1),
+  maxCredits: integer("max_credits").notNull().default(500),
+  estimatedAvgCredits: integer("estimated_avg_credits").notNull().default(10),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const usageLimits = pgTable("usage_limits", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  scopeType: text("scope_type").notNull(), // user | workspace
+  scopeId: text("scope_id").notNull(),
+  windowKind: text("window_kind").notNull(), // hourly | daily
+  windowKey: text("window_key").notNull(), // e.g. 2026-12-31T19 or 2026-12-31
+  requestCount: integer("request_count").notNull().default(0),
+  creditsUsed: integer("credits_used").notNull().default(0),
+  activeConcurrent: integer("active_concurrent").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  unique("unique_usage_limit_bucket").on(t.scopeType, t.scopeId, t.windowKind, t.windowKey),
+]);
+
+export const aiModelConfigs = pgTable("ai_model_configs", {
+  id: text("id").primaryKey(), // e.g. gemini-2.5-flash
+  provider: text("provider").notNull(), // litellm | gemini | groq | openai | anthropic | compatible
+  displayName: text("display_name").notNull(),
+  qualityTier: text("quality_tier").notNull().default("balanced"), // fast | balanced | reasoning
+  inputCostPer1mUsd: real("input_cost_per_1m_usd").notNull().default(0.15),
+  outputCostPer1mUsd: real("output_cost_per_1m_usd").notNull().default(0.6),
+  maxOutputTokens: integer("max_output_tokens").notNull().default(8192),
+  priority: integer("priority").notNull().default(10),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const customerByokKeys = pgTable("customer_byok_keys", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(), // openai | anthropic | gemini | groq | litellm
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  keyHint: text("key_hint").notNull(), // last 4 chars only
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  unique("unique_byok_user_provider").on(t.userId, t.provider),
+]);
+
+export const benchmarkRuns = pgTable("benchmark_runs", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  dataset: text("dataset").notNull(), // chinook | bird_minidev | spider_1 | spider_2
+  architecture: text("architecture").notNull(), // direct_single | schema_context | kg_assisted | multi_agent | multi_agent_rag
+  model: text("model").notNull(),
+  pipelineVersion: text("pipeline_version").notNull().default("v2.5.0"),
+  totalQuestions: integer("total_questions").notNull().default(0),
+  passedQuestions: integer("passed_questions").notNull().default(0),
+  failedQuestions: integer("failed_questions").notNull().default(0),
+  executionAccuracy: real("execution_accuracy").notNull().default(0),
+  avgLatencyMs: integer("avg_latency_ms").notNull().default(0),
+  totalCostUsd: real("total_cost_usd").notNull().default(0),
+  totalCredits: integer("total_credits").notNull().default(0),
+  runBy: text("run_by").references(() => user.id, { onDelete: "set null" }),
+  config: jsonb("config"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_benchmark_runs_dataset").on(t.dataset, t.createdAt),
+]);
+
+export const benchmarkResults = pgTable("benchmark_results", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  runId: text("run_id").notNull().references(() => benchmarkRuns.id, { onDelete: "cascade" }),
+  questionId: text("question_id").notNull(),
+  databaseId: text("database_id").notNull(),
+  difficulty: text("difficulty").notNull().default("medium"),
+  question: text("question").notNull(),
+  referenceSql: text("reference_sql").notNull(),
+  generatedSql: text("generated_sql"),
+  passed: boolean("passed").notNull().default(false),
+  schemaLinkingScore: real("schema_linking_score").notNull().default(0),
+  failureCategory: text("failure_category"),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  costUsd: real("cost_usd").notNull().default(0),
+  credits: integer("credits").notNull().default(0),
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_benchmark_results_run").on(t.runId),
+]);

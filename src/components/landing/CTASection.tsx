@@ -13,7 +13,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 
 type BillingCycle = "monthly" | "yearly";
-type PlanId = "starter" | "pro" | "enterprise";
+type PlanId = "starter" | "pro" | "business" | "enterprise";
 
 interface PlanSpec {
   id: PlanId;
@@ -21,6 +21,7 @@ interface PlanSpec {
   description: string;
   monthlyPrice: number;
   yearlyPrice: number;
+  creditsLabel: string;
   features: string[];
   href: string;
 }
@@ -29,44 +30,64 @@ const PLANS: PlanSpec[] = [
   {
     id: "starter",
     name: "Starter",
-    description: "Great for individuals exploring local, cloud, or uploaded database schemas.",
-    monthlyPrice: 9,
-    yearlyPrice: 7,
+    description: "For solo builders exploring local, cloud, or uploaded schemas.",
+    monthlyPrice: 15,
+    yearlyPrice: 12,
+    creditsLabel: "8,000 AI credits / mo",
     features: [
-      "Single database connection",
-      "Schema dictionary & lineage map",
+      "Up to 3 database connections",
+      "Schema dictionary, lineage & explorer",
+      "~1,300 NL-to-SQL runs or ~320 dashboards",
       "Zero-row privacy chat assistant",
-      "Community support",
+      "Free navigation & basic SQL execution",
     ],
     href: "/connect",
   },
   {
     id: "pro",
     name: "Pro",
-    description: "Built for builders and analysts shipping interactive dashboards weekly.",
-    monthlyPrice: 29,
-    yearlyPrice: 23,
+    description: "Best for analysts shipping dashboards, SQL Studio, and graphs weekly.",
+    monthlyPrice: 39,
+    yearlyPrice: 31,
+    creditsLabel: "28,000 AI credits / mo",
     features: [
-      "Everything in Starter",
-      "Unlimited AI dashboards & SQL Studio",
-      "Custom dashboard groups & RBAC",
-      "Metric registry & performance EXPLAIN",
-      "Priority support",
+      "Everything in Starter (up to 10 DBs)",
+      "60-day credit rollover & BYOK keys",
+      "~4,600 NL-to-SQL runs or ~1,100 dashboards",
+      "Knowledge Graph publishing & versions",
+      "Multi-page BI Studio, EXPLAIN & priority support",
+    ],
+    href: "/connect",
+  },
+  {
+    id: "business",
+    name: "Business",
+    description: "For data teams governing dashboards across departments.",
+    monthlyPrice: 119,
+    yearlyPrice: 95,
+    creditsLabel: "100,000 AI credits / mo",
+    features: [
+      "Everything in Pro (up to 30 DBs)",
+      "Department & table-level RBAC",
+      "90-day credit rollover & shared budgets",
+      "Full audit logs & custom dashboard groups",
+      "BYOK routing across OpenAI, Claude & Gemini",
     ],
     href: "/connect",
   },
   {
     id: "enterprise",
     name: "Enterprise",
-    description: "For teams standardizing governance across departments and data sources.",
-    monthlyPrice: 99,
-    yearlyPrice: 79,
+    description: "Dedicated scale, governance, SLAs, and custom model routing.",
+    monthlyPrice: 349,
+    yearlyPrice: 279,
+    creditsLabel: "350,000 AI credits / mo",
     features: [
-      "Everything in Pro",
-      "Team seats with table-level RBAC",
-      "Department & stage access workflows",
+      "Up to 500 database connections",
+      "365-day rollover & custom top-up rates",
+      "LiteLLM private proxy & BYOK vaults",
       "Dedicated onboarding & SLA support",
-      "Centralized billing and invoicing",
+      "Centralized invoicing & security reviews",
     ],
     href: "/connect",
   },
@@ -163,14 +184,18 @@ export default function CTASection() {
 
   return (
     <section id="plans" className="py-24 sm:py-28">
-      <div className="mx-auto max-w-6xl px-6 space-y-20">
+      <div className="mx-auto max-w-7xl px-6 space-y-20">
         {/* Heading + Monthly / Yearly Animated Pill Toggle */}
-        <div className="space-y-7 text-center">
+        <div className="space-y-6 text-center">
           <h2 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-foreground">
-            Choose the perfect
+            Simple, profitable
             <br />
-            plan for your needs
+            usage-based pricing
           </h2>
+          <p className="text-sm text-muted-foreground max-w-xl mx-auto">
+            Start free with <strong className="text-foreground">1,000 monthly credits</strong>.
+            Navigation, schema browsing, graph exploration, and basic SQL are always <strong className="text-foreground">0 credits</strong>.
+          </p>
 
           <div className="flex justify-center">
             <div
@@ -208,8 +233,8 @@ export default function CTASection() {
           </div>
         </div>
 
-        {/* 3 Pricing Cards — Selected plan smoothly elevates & grows larger */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center pt-4 pb-2">
+        {/* 4 Paid Pricing Cards — Selected plan smoothly elevates & grows larger */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch pt-4 pb-2">
           {PLANS.map((plan, idx) => {
             const isSelected = selectedPlan === plan.id;
             const activePrice = billing === "monthly" ? plan.monthlyPrice : plan.yearlyPrice;
@@ -259,6 +284,9 @@ export default function CTASection() {
                   </h3>
                   <p className="mt-2 text-xs sm:text-[13px] text-muted-foreground leading-relaxed min-h-[38px]">
                     {plan.description}
+                  </p>
+                  <p className="mt-2 inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary tabular-nums">
+                    {plan.creditsLabel}
                   </p>
 
                   {/* Slot-Reel Blurred Price Switch */}
@@ -323,6 +351,25 @@ export default function CTASection() {
               </motion.div>
             );
           })}
+        </div>
+
+        {/* Free tier & Credit Top-Up Strip */}
+        <div className="rounded-2xl border border-border/80 bg-card/60 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs sm:text-[13px]">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-foreground">
+              Free Plan — $0/mo · 1,000 credits · 1 database
+            </p>
+            <p className="text-muted-foreground">
+              Need extra credits without upgrading? Top up anytime: <strong className="text-foreground">$10</strong> for 7,500 credits or <strong className="text-foreground">$25</strong> for 22,000 credits.
+            </p>
+          </div>
+          <Link
+            href="/connect"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-background px-5 text-xs font-medium text-foreground hover:border-foreground/50 shrink-0"
+          >
+            Start Free
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
         {/* Editorial Closing CTA */}

@@ -53,7 +53,7 @@ export function ExplorerSchemaView({
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-8 py-6">
-      <div className="max-w-5xl mx-auto space-y-4">
+      <div className="w-full max-w-[1440px] mx-auto space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-foreground">Schema</h2>
@@ -230,7 +230,7 @@ export function ExplorerRelationsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-8 py-6">
-      <div className="max-w-5xl mx-auto space-y-4">
+      <div className="w-full max-w-[1440px] mx-auto space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-foreground">Relationships</h2>

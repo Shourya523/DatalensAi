@@ -207,6 +207,9 @@ Merged the legacy Text-to-SQL Studio and Query Runner into one full-width, borde
 | `/dashboard/evaluations/[connectionId]` | AI Evaluation runs & history |
 | `/dashboard/team/[connectionId]` | Workspace roles, comments & audit trail |
 | `/dashboard/integrations/[connectionId]` | MCP & Integrations Center |
+| `/dashboard/usage` | Customer **Usage & Credits**, plans, ledger & encrypted BYOK vault |
+| `/dashboard/admin` | Internal Global Admin (models, pricing, wallet adjustments & margin) |
+| `/dashboard/benchmarks` | Internal **Benchmark Lab** (Chinook, BIRD Mini-Dev, Spider 1.0/2.0) |
 | `/dashboard/settings/[connectionId]` | Connection Settings & typed delete confirmation |
 | `/api/chat-agent` | Streaming AI Chat Agent endpoint |
 | `/api/connect/scan-stream` | Streaming SSE metadata scan progress |
@@ -297,15 +300,22 @@ npm run build
 ```
 
 Latest verified results:
-- **141/141** unit tests passing across **43 suites**
+- **153/153** unit tests passing across **46 suites**
 - `npx tsc --noEmit` → **`TSC_EXIT=0`**
-- `npm run build` → **`21/21`** static pages generated cleanly
+- `npm run build` → **`24/24`** static pages generated cleanly
 
 ---
 
 ## Changelog / Release Updates
 
 Full version history is also maintained in [CHANGELOG.md](CHANGELOG.md).
+
+### `v2.6.0` — AI Gateway, Global Credit Ledger, Benchmark Lab & Profitable Pricing
+- **Centralized AI Gateway & LiteLLM Proxy** (`src/lib/gateway/*`, `litellm/config.yaml`): tier-based routing (`fast | balanced | reasoning`), automatic fallback across LiteLLM/Gemini/Groq/OpenAI/Anthropic, zero-row privacy enforcement, and live cost/token metering.
+- **Global Credit Ledger (Neon Migration `0004`)**: 13 additive tables created & seeded (`5` plans, `21` pricing rules, `7` model configs), atomic reservation/settlement/refund accounting, rate limits, encrypted BYOK vault, and Free-vs-Paid transparency (`0` credits for browsing, exploration & basic SQL).
+- **Updated Pricing**: **Free (`$0`) · Starter (`$15`) · Pro (`$39`) · Business (`$119`) · Enterprise (`$349`)** + `$10`/`$25` top-up packs across code, live DB, `/dashboard/usage`, and landing page.
+- **New Dashboards & Responsive Fixes**: added `/dashboard/usage`, internal `/dashboard/admin` & `/dashboard/benchmarks` (`PLATFORM_ADMIN_EMAILS`-gated), and widened dashboard page layouts to fill the full viewport cleanly.
+- **Verification**: **`153/153`** unit tests passing (`46` suites), live Gateway/Neon smoke test passed, `TSC_EXIT=0`, **`24/24`** static pages built cleanly.
 
 ### `v2.5.0` — Interactive Knowledge Graph Explorer, Studio Engine & Guided Onboarding Tours
 - **Human-Centered Knowledge Graph Explorer (`/dashboard/knowledge-graph/[connectionId]`)**: redesigned search-first workspace inspired by Neo4j Bloom, Kumu, Linkurious, and Obsidian — calm full-screen canvas with comfortable default framing, `Ctrl+K` ranked search with executable schema prompts, **Focus Mode (`1 hop` / `2 hops`)**, shortest-path discovery, and three synchronized views (**Graph**, **Schema**, **Relations**).

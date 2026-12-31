@@ -2,6 +2,41 @@
 
 All notable changes to **DataLens AI** are documented in this file.
 
+## [v2.6.0] — 2026-12-31
+
+### Added
+- **Centralized AI Gateway & LiteLLM Proxy Support** (`src/lib/gateway/*`, `litellm/config.yaml`):
+  - Operation-specific tier routing (`fast | balanced | reasoning`), ordered fallback chains across **LiteLLM**, **Gemini**, **Groq**, **OpenAI**, and **Anthropic**, per-1M-token USD pricing table, and encrypted customer BYOK override support.
+  - Enforces **zero-row privacy** (`assertNoRowLevelData`) before any external network call and calculates real token cost, latency, and credit consumption.
+  - Live smoke-verified automatic fallback (`gemini-2.5-flash` returned `16` tokens, `$0.00000375` cost, `1240ms`).
+- **Global Credit Engine & Authoritative PostgreSQL Ledger** (`src/lib/credits/*`, `src/actions/credits.ts`, `drizzle/0004_gateway_credits_benchmark.sql`):
+  - Added and applied 13 additive tables to Neon Postgres: `subscription_plans` (5 seeded), `credit_wallets`, `subscription_allowances`, `billing_periods`, `credit_reservations`, `credit_transactions`, `credit_usage`, `credit_pricing_rules` (21 seeded: 5 free + 16 metered), `usage_limits`, `ai_model_configs` (7 seeded), `customer_byok_keys`, `benchmark_runs`, and `benchmark_results`.
+  - Atomic conditional reservations preventing negative balances/double spending, settlement with unused-hold refund, full refund on provider errors, idempotent adjustments, and hourly/daily/concurrency/single-op rate limits.
+  - Free-vs-paid classifier keeps navigation, schema browsing, graph exploration/saved views, manual edits, and basic fair-use SQL at **0 credits**.
+- **Financially Validated 5-Tier Pricing** (`src/lib/credits/core.ts`, `CTASection.tsx`, live `subscription_plans`):
+  - **Free** (`$0`, `1,000` cr, `1` DB), **Starter** (`$15/mo`, `8,000` cr, `3` DBs), **Pro** (`$39/mo`, `28,000` cr, `10` DBs, rollover + BYOK), **Business** (`$119/mo`, `100,000` cr, `30` DBs, dept RBAC + BYOK), **Enterprise** (`$349/mo`, `350,000` cr, `500` DBs, SLA + BYOK), plus top-up packs (`$10` / `7,500` cr and `$25` / `22,000` cr).
+- **Database Benchmark Lab (Internal)** (`src/lib/benchmark/*`, `src/actions/benchmark.ts`, `/dashboard/benchmarks`):
+  - Built-in **Chinook** schema & 10 verified multi-difficulty (`easy | medium | hard`) NL-to-SQL questions + licensing-compliant specs for **BIRD-SQL Mini-Dev**, **Spider 1.0**, and **Spider 2.0**.
+  - Order/alias/float/null-safe result-set equivalence comparator, schema-linking scorer, 12-category failure classifier, and read-only SQL safety gate.
+- **New Dashboards**:
+  - `/dashboard/usage` (linked in sidebar **Usage & Credits**): balance, allowance bar, estimated remaining ops, usage by feature/model, Free vs Metered table, credit plans, encrypted BYOK key vault, and recent transactions.
+  - `/dashboard/admin` & `/dashboard/benchmarks`: internal-only, strictly gated by `PLATFORM_ADMIN_EMAILS`.
+- **Tests Added**: `gateway.test.ts` (4 tests), `credits.test.ts` (4 tests), `benchmark.test.ts` (4 tests).
+
+### Changed & Fixed
+- **Full-Width Responsive Dashboard Layouts**: removed narrow left-aligned `max-w-*` wrappers across `usage`, `admin`, `benchmarks`, `settings`, `team`, `impact`, `ExplorerListViews`, and `DashboardLayout` so pages fill the full workspace width cleanly on desktop and collapsed-sidebar views.
+
+### Known Follow-Up (Next Step)
+- Existing legacy AI call sites (`src/lib/intelligence/ai.ts`, `src/app/api/chat-agent/route.ts`, `src/actions/chat.ts`, `src/actions/rag.ts`) remain functional and can now be incrementally migrated onto `invokeAiGateway()` + `reserveCredits()`/`settleCreditReservation()`.
+
+### Verification
+- `153/153` unit tests passing across `46` suites (`TEST_EXIT=0`)
+- Live smoke check: `invokeAiGateway()` & Neon ledger tables verified
+- `npx tsc --noEmit` → `TSC_EXIT=0`
+- `npm run build` → **`24/24`** static pages built cleanly (`BUILD_EXIT=0`)
+
+---
+
 ## [v2.5.0] — 2026-12-31
 
 ### Added

@@ -1,0 +1,57 @@
+# DataLens AI — Self-Hosted LiteLLM Proxy Configuration
+# Run locally or deploy via Docker:
+#   docker run -p 4000:4000 -v $(pwd)/litellm/config.yaml:/app/config.yaml \
+#     -e GEMINI_API_KEY=... -e GROQ_API_KEY=... -e OPENAI_API_KEY=... -e ANTHROPIC_API_KEY=... \
+#     ghcr.io/berriai/litellm:main-latest --config /app/config.yaml --port 4000
+#
+# Then set in DataLens .env:
+#   LITELLM_BASE_URL=http://localhost:4000
+#   LITELLM_API_KEY=your-litellm-master-key
+
+model_list:
+  # ── Fast / Low-Cost Tier (intent classification, short explanations, lightweight metadata) ──
+  - model_name: datalens-fast
+    litellm_params:
+      model: gemini/gemini-2.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: datalens-fast
+    litellm_params:
+      model: groq/llama-3.1-8b-instant
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Balanced Tier (SQL generation, schema reasoning, relationship interpretation) ──
+  - model_name: datalens-balanced
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: datalens-balanced
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  # ── Reasoning Tier (multi-table analytics, multi-agent orchestration, complex SQL) ──
+  - model_name: datalens-reasoning
+    litellm_params:
+      model: gemini/gemini-2.5-pro
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: datalens-reasoning
+    litellm_params:
+      model: anthropic/claude-3-7-sonnet-20250219
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: datalens-reasoning
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+
+router_settings:
+  routing_strategy: latency-based-routing
+  num_retries: 2
+  timeout: 45
+  fallbacks:
+    - datalens-fast: [datalens-balanced]
+    - datalens-balanced: [datalens-reasoning, datalens-fast]
+    - datalens-reasoning: [datalens-balanced]
+
+litellm_settings:
+  drop_params: true
+  telemetry: false

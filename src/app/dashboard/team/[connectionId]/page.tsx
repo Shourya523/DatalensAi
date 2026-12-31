@@ -416,7 +416,7 @@ export default function TeamCollaborationPage({
 
   return (
     <DashboardLayout>
-      <div className="max-w-5xl space-y-6">
+      <div className="w-full space-y-6">
         {/* Elevated Workspace Team Header */}
         <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-card via-card/90 to-primary/[0.04] p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
