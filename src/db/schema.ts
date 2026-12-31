@@ -776,3 +776,23 @@ export const paymentOrders = pgTable("payment_orders", {
   index("idx_payment_orders_user").on(t.userId, t.createdAt),
   index("idx_payment_orders_status").on(t.status),
 ]);
+
+// =====================================================================
+// Enterprise Sales Inquiries (/plans?plan=enterprise Contact Sales Form)
+// =====================================================================
+
+export const enterpriseInquiries = pgTable("enterprise_inquiries", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id"),
+  fullName: text("full_name").notNull(),
+  email: text("email").notNull(),
+  companyEmail: text("company_email").notNull(),
+  enterpriseName: text("enterprise_name").notNull(),
+  teamSize: text("team_size").notNull(),
+  databaseScope: text("database_scope").notNull(),
+  phoneOrRole: text("phone_role"),
+  requirements: text("requirements"),
+  billingCycle: text("billing_cycle").notNull().default("yearly"),
+  status: text("status").notNull().default("new"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
