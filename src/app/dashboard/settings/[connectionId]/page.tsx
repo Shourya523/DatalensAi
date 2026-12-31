@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  Coins,
   Copy,
   Database,
   LayoutGrid,
@@ -52,7 +53,11 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { InfoTip } from "@/src/components/ui/info-tip";
+import { CreditsBillingPanel } from "@/src/components/settings/CreditsBillingPanel";
 import { useNavLoadingHold } from "@/src/hooks/use-nav-loading-hold";
+import { cn } from "@/src/lib/utils";
+
+type SettingsTab = "account" | "connection" | "billing";
 
 const DEMO_ID = "demo-neon-db";
 
@@ -99,10 +104,30 @@ export default function ConnectionSettingsPage({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("connection");
 
   useEffect(() => {
     setMounted(true);
+    try {
+      const q = new URLSearchParams(window.location.search).get("tab");
+      if (q === "account" || q === "connection" || q === "billing") {
+        setActiveTab(q);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
+
+  const switchTab = (next: SettingsTab) => {
+    setActiveTab(next);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", url.toString());
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -278,8 +303,37 @@ export default function ConnectionSettingsPage({
           )}
         </div>
 
-        {/* User Account & Profile Card */}
-        {profile && (
+        {/* Unified Settings Tabs: Account · Connection · Credits & Billing */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2.5">
+          {(
+            [
+              { id: "account" as const, label: "Account & Profile", icon: User },
+              { id: "connection" as const, label: "Connection", icon: Database },
+              { id: "billing" as const, label: "Credits & Billing", icon: Coins },
+            ]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => switchTab(t.id)}
+              className={cn(
+                "inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors",
+                activeTab === t.id
+                  ? "bg-secondary text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
+              )}
+            >
+              <t.icon className={cn("w-3.5 h-3.5", activeTab === t.id && "text-primary")} />
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* TAB 3: Credits & Billing */}
+        {activeTab === "billing" && <CreditsBillingPanel />}
+
+        {/* TAB 1: User Account & Profile Card */}
+        {activeTab === "account" && profile && (
           <div className="rounded-2xl border border-border/70 bg-card/70 p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/50">
               <div>
@@ -413,7 +467,7 @@ export default function ConnectionSettingsPage({
           </div>
         )}
 
-        {loading ? (
+        {activeTab === "connection" && (loading ? (
           <div className="py-24 flex flex-col items-center justify-center gap-2.5 text-xs text-muted-foreground">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
             <span>Loading connection settings…</span>
@@ -647,7 +701,7 @@ export default function ConnectionSettingsPage({
               )}
             </div>
           </div>
-        )}
+        ))}
       </div>
 
       {/* GitHub-Style Confirmation Dialog */}

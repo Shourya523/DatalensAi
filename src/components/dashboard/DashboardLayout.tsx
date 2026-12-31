@@ -34,7 +34,6 @@ import {
   Workflow,
   Sparkles,
   HelpCircle,
-  Coins,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { useState, useEffect, createContext, useContext } from "react";
@@ -513,15 +512,8 @@ const DashboardLayoutShell = ({
           base: "/dashboard/integrations",
         },
         {
-          label: "Usage & Credits",
-          desc: "Credit balance, usage by feature/model, plans & BYOK keys",
-          icon: Coins,
-          path: "/dashboard/usage",
-          base: "/dashboard/usage",
-        },
-        {
           label: "Settings",
-          desc: "User profile, account details, connection settings, and delete connection",
+          desc: "Account profile, connection settings, credits, billing & BYOK keys",
           icon: Settings,
           path: `/dashboard/settings/${encodeURIComponent(lastConnId)}`,
           base: "/dashboard/settings",

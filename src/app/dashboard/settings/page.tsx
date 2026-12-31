@@ -47,7 +47,8 @@ export default function SettingsIndexPage() {
       }
 
       if (!cancelled) {
-        router.replace(`/dashboard/settings/${encodeURIComponent(targetId)}`);
+        const search = typeof window !== "undefined" ? window.location.search : "";
+        router.replace(`/dashboard/settings/${encodeURIComponent(targetId)}${search}`);
       }
     };
 
