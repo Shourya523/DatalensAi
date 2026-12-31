@@ -100,20 +100,26 @@ export type GenerateJsonOptions = {
   temperature?: number;
   maxRetries?: number;
   timeoutMs?: number;
+  operationType?: import("@/src/lib/gateway/types").AiOperationType;
+  connectionId?: string | null;
+  userId?: string | null;
 };
 
 /**
- * Generates text using Gemini with retry, backoff, and timeout handling.
+ * Generates text using Gemini with retry, backoff, timeout, AND automatic
+ * centralized token + credit metering (`credit_usage` / `credit_transactions` / `credit_wallets`).
  */
 export async function generateGeminiText(
   systemInstruction: string,
   prompt: string,
   options: GenerateJsonOptions = {}
 ): Promise<string> {
+  const startedAt = Date.now();
   const client = getGeminiClient();
   const modelName = options.model ?? getPrimaryGeminiModel();
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const opType = options.operationType ?? "metadata_interpretation";
 
   const model = client.getGenerativeModel({
     model: modelName,
@@ -130,13 +136,53 @@ export async function generateGeminiText(
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const result = await model.generateContent(prompt, { signal: controller.signal });
-        return result.response.text();
+        const text = result.response.text();
+        const meta = result.response.usageMetadata;
+        const inputTokens =
+          meta?.promptTokenCount ?? Math.max(1, Math.ceil((systemInstruction.length + prompt.length) / 4));
+        const outputTokens =
+          meta?.candidatesTokenCount ?? Math.max(1, Math.ceil(text.length / 4));
+
+        // Record real tokens & credit usage centrally (non-blocking)
+        void import("@/src/lib/credits/meter")
+          .then(({ recordAiUsageEvent }) =>
+            recordAiUsageEvent({
+              userId: options.userId,
+              connectionId: options.connectionId,
+              operationType: opType,
+              provider: "gemini",
+              model: modelName,
+              inputTokens,
+              outputTokens,
+              latencyMs: Date.now() - startedAt,
+              status: "success",
+            })
+          )
+          .catch(() => {});
+
+        return text;
       } finally {
         clearTimeout(timer);
       }
     } catch (err) {
       lastError = err;
       if (attempt > maxRetries || !isRetryableAiError(err)) {
+        void import("@/src/lib/credits/meter")
+          .then(({ recordAiUsageEvent }) =>
+            recordAiUsageEvent({
+              userId: options.userId,
+              connectionId: options.connectionId,
+              operationType: opType,
+              provider: "gemini",
+              model: modelName,
+              inputTokens: Math.max(1, Math.ceil((systemInstruction.length + prompt.length) / 4)),
+              outputTokens: 0,
+              latencyMs: Date.now() - startedAt,
+              status: "error",
+              errorMessage: err instanceof Error ? err.message : String(err),
+            })
+          )
+          .catch(() => {});
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** (attempt - 1)));

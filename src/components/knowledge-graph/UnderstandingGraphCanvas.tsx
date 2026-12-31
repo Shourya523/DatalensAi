@@ -395,6 +395,7 @@ type InnerProps = {
   versions?: PublishedGraphVersion[];
   revisions?: UnderstandingRevision[];
   mode: "onboarding" | "workspace";
+  embedded?: boolean;
   canEdit?: boolean;
   saving?: boolean;
   publishing?: boolean;
@@ -429,6 +430,7 @@ function UnderstandingGraphInner({
   versions = [],
   revisions = [],
   mode,
+  embedded = false,
   canEdit = true,
   saving = false,
   publishing = false,
@@ -1056,7 +1058,12 @@ function UnderstandingGraphInner({
 
   return (
     <GraphRuntimeContext.Provider value={runtimeCtx}>
-      <div className="w-full h-[100dvh] flex flex-col bg-background text-foreground overflow-hidden">
+      <div
+        className={cn(
+          "w-full flex flex-col bg-background text-foreground overflow-hidden",
+          embedded ? "h-full" : "h-[100dvh]"
+        )}
+      >
         {/* Minimal, calm top toolbar */}
         <header
           data-tour="kg-header"

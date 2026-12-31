@@ -40,6 +40,7 @@ import {
   type OnboardingProgressState,
 } from "./OnboardingProgressCard";
 import { UnderstandingGraphCanvas } from "@/src/components/knowledge-graph/UnderstandingGraphCanvas";
+import { estimateStage1Usage } from "@/src/lib/credits/estimate";
 import {
   countUnderstandingReviewStats,
   explainColumnConfidence,
@@ -106,6 +107,21 @@ export function AiUnderstandingPanel({
   const [newTermSyns, setNewTermSyns] = useState("");
 
   const stats = useMemo(() => countUnderstandingReviewStats(draft), [draft]);
+  const usageEst = useMemo(
+    () =>
+      estimateStage1Usage({
+        tableCount: draft.tables.length,
+        columnCount: draft.tables.reduce((acc, t) => acc + t.columns.length, 0),
+        relationshipCount: draft.relationships.length,
+        metricCount: draft.metrics.filter((m) => m.included).length,
+        ruleCount: draft.rules.length,
+        extraContextChars:
+          draft.additionalContext.organizationDescription.length +
+          draft.additionalContext.calculationRules.length +
+          draft.additionalContext.abbreviations.length,
+      }),
+    [draft]
+  );
   const activeIdx = SECTIONS.findIndex((s) => s.key === activeSection);
   const prevSec = activeIdx > 0 ? SECTIONS[activeIdx - 1] : null;
   const nextSec = activeIdx < SECTIONS.length - 1 ? SECTIONS[activeIdx + 1] : null;
@@ -253,6 +269,7 @@ export function AiUnderstandingPanel({
       try {
         localStorage.setItem("last_connection_id", session.connectionId);
         window.dispatchEvent(new CustomEvent("datalens:connections-updated"));
+        window.dispatchEvent(new CustomEvent("datalens:credits-updated"));
       } catch {
         // ignore
       }
@@ -1465,6 +1482,21 @@ export function AiUnderstandingPanel({
               </p>
             </div>
             <div>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Est. Usage</p>
+              <span
+                title={usageEst.hint}
+                className={cn(
+                  "mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium tabular-nums",
+                  usageEst.exceedsNormalLimit
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : "bg-primary/12 text-primary"
+                )}
+              >
+                {usageEst.label}
+              </span>
+              <p className="text-[10px] text-muted-foreground mt-1">{usageEst.hint}</p>
+            </div>
+            <div>
               <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Next Step</p>
               <p className="text-muted-foreground mt-0.5 leading-relaxed">
                 After approving, you&apos;ll continue to <span className="text-foreground font-medium">3. Dashboard Intent</span> to configure charts &amp; department access.
@@ -1497,12 +1529,68 @@ export function AiUnderstandingPanel({
               </div>
             ))}
           </div>
-          <Button
-            className="w-full h-10 gap-2 rounded-xl"
-            onClick={() => router.push(`/connect/dashboard-intent/${encodeURIComponent(session.connectionId)}`)}
-          >
-            Continue to Stage 2: Configure Dashboard <ArrowRight className="w-4 h-4" />
-          </Button>
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1 h-10 gap-2 rounded-xl border-primary/40 hover:bg-primary/10"
+              onClick={() => setViewMode("graph")}
+            >
+              <Network className="w-4 h-4 text-primary" />
+              View Knowledge Graph
+            </Button>
+            <Button
+              className="flex-1 h-10 gap-2 rounded-xl"
+              onClick={() => router.push(`/connect/dashboard-intent/${encodeURIComponent(session.connectionId)}`)}
+            >
+              Continue to Stage 2: Configure Dashboard <ArrowRight className="w-4 h-4" />
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Your interactive Knowledge Graph is live — inspect or refine it right here before continuing, or open it anytime at{" "}
+            <button
+              type="button"
+              onClick={() => router.push(`/dashboard/knowledge-graph/${encodeURIComponent(session.connectionId)}`)}
+              className="text-primary hover:underline font-medium"
+            >
+              /dashboard/knowledge-graph
+            </button>.
+          </p>
+        </div>
+      )}
+
+      {/* Embedded Knowledge Graph Preview right after workspace generation */}
+      {genSteps && (
+        <div className="rounded-2xl border border-border/80 bg-card/80 overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-border/60 flex items-center justify-between text-xs">
+            <span className="font-semibold flex items-center gap-2">
+              <Network className="w-4 h-4 text-primary" />
+              Knowledge Graph Preview
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 text-[11px] text-primary"
+              onClick={() => setViewMode("graph")}
+            >
+              Expand Fullscreen
+            </Button>
+          </div>
+          <div className="h-[460px] w-full relative">
+            <UnderstandingGraphCanvas
+              mode="onboarding"
+              embedded
+              connectionId={session.connectionId}
+              connectionName={session.connectionName}
+              draft={draft}
+              aiDraft={session.aiDraft}
+              revisions={revisions}
+              onChangeDraft={(next, note) => mutate(() => next, "knowledge_graph", note)}
+              onResetToAi={handleResetToAi}
+              onExitGraph={() => setViewMode("sections")}
+            />
+          </div>
         </div>
       )}
 

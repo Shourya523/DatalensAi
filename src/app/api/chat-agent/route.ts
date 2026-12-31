@@ -14,7 +14,8 @@ import { assertNoRowLevelData } from "@/src/lib/intelligence/ai";
 import { classifyQueryIntent } from "@/src/lib/intelligence/intent-core";
 import { redactSecretsFromText } from "@/src/lib/intelligence/privacy-guard";
 import { matchGlossaryTerms } from "@/src/lib/intelligence/semantic-core";
-import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { getCurrentSessionUserId, resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { recordAiUsageEvent } from "@/src/lib/credits/meter";
 import { getTableRbacPolicy } from "@/src/lib/security/tableRbac";
 
 function extractLatestUserText(messages: unknown[]): string {
@@ -185,13 +186,33 @@ export async function POST(req: Request) {
       intent.confidence * 100
     )}%). Prefer these tools first to minimize unnecessary calls: ${intent.recommendedTools.join(", ")}.${rbacGuidance}${glossaryContext}${pinnedTablesContext}`;
 
+    const chatStartedAt = Date.now();
+    const billingUserId = await getCurrentSessionUserId();
+    const chatModel = getPrimaryGeminiModel();
+
     const result = streamText({
-      model: google(getPrimaryGeminiModel()),
+      model: google(chatModel),
       system: buildChatAgentSystemPrompt(resolved) + routingGuidance,
       messages: await convertToModelMessages(messages),
       tools: createChatAgentTools(resolved, policy),
       stopWhen: stepCountIs(8),
       temperature: 0.2,
+      onFinish: async ({ usage }) => {
+        if (!billingUserId) return;
+        const inputTokens = usage?.inputTokens ?? 0;
+        const outputTokens = usage?.outputTokens ?? 0;
+        await recordAiUsageEvent({
+          userId: billingUserId,
+          connectionId: resolved.id,
+          operationType: "ai_schema_chat",
+          provider: "gemini",
+          model: chatModel,
+          inputTokens,
+          outputTokens,
+          latencyMs: Date.now() - chatStartedAt,
+          status: "success",
+        });
+      },
     });
 
     return result.toUIMessageStreamResponse();

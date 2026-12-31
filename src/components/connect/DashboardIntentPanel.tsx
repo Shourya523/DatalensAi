@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
@@ -24,6 +24,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { estimateStage2Usage } from "@/src/lib/credits/estimate";
 import {
   interpretDashboardGoalAction,
   saveAndGenerateTailoredDashboardAction,
@@ -459,6 +460,29 @@ export function DashboardIntentPanel({
         : config.chartCountPreset === "detailed"
           ? "11–15 charts"
           : `${config.customChartCount} charts`;
+
+  const numericTargetCharts =
+    config.chartCountPreset === "compact"
+      ? 5
+      : config.chartCountPreset === "standard"
+        ? 8
+        : config.chartCountPreset === "detailed"
+          ? 13
+          : config.customChartCount;
+
+  const stage2Usage = useMemo(
+    () =>
+      estimateStage2Usage({
+        chartCount: numericTargetCharts,
+        preferredTablesCount: config.preferredTables.length,
+        tableCombinationsCount: config.tableCombinations.length,
+        includeSummaries: config.includeAiSummaries,
+        includeRecommendations: config.includeRecommendations,
+        requirementsChars: config.plainEnglishGoal.length,
+        detailLevel: config.detailLevel,
+      }),
+    [config, numericTargetCharts]
+  );
 
   return (
     <>
@@ -1377,6 +1401,21 @@ export function DashboardIntentPanel({
                 <p className="text-foreground/85 mt-0.5">{config.dimensions.join(", ") || "Auto"}</p>
               </div>
               <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Est. Token Usage</p>
+                <span
+                  title={stage2Usage.hint}
+                  className={cn(
+                    "mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium tabular-nums",
+                    stage2Usage.exceedsNormalLimit
+                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                      : "bg-primary/12 text-primary"
+                  )}
+                >
+                  {stage2Usage.label}
+                </span>
+                <p className="text-[10px] text-muted-foreground mt-1">{stage2Usage.hint}</p>
+              </div>
+              <div>
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Options</p>
                 <p className="text-foreground/85 mt-0.5">
                   {config.layout} · {config.monitoringMode} · {config.includeFilters ? "Filters on" : "No filters"}
@@ -1412,9 +1451,18 @@ export function DashboardIntentPanel({
               >
                 <ArrowLeft className="w-3.5 h-3.5 mr-1" /> Back to Review
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => router.push(`/dashboard/knowledge-graph/${encodeURIComponent(connectionId)}`)}
+                disabled={generating}
+                className="h-8 px-2.5 text-xs text-primary hover:bg-primary/10 hidden sm:inline-flex"
+              >
+                Knowledge Graph
+              </Button>
               <span className="h-4 w-px bg-border/70 hidden sm:inline-block" />
               <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                Generates dashboard using Stage 1 understanding + Stage 2 intent
+                {stage2Usage.exceedsNormalLimit ? stage2Usage.label : "Within free limit · Stage 1 + Stage 2"}
               </span>
             </div>
 

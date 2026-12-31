@@ -56,6 +56,9 @@ export function CreditsBillingPanel() {
 
   useEffect(() => {
     load();
+    const onUpdated = () => load();
+    window.addEventListener("datalens:credits-updated", onUpdated);
+    return () => window.removeEventListener("datalens:credits-updated", onUpdated);
   }, [load]);
 
   const handleSaveByok = async (e: React.FormEvent) => {
@@ -113,12 +116,17 @@ export function CreditsBillingPanel() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {[
           {
             label: "Available Credits",
             value: data.wallet.availableCredits.toLocaleString(),
             hint: `${data.wallet.reservedCredits.toLocaleString()} reserved`,
+          },
+          {
+            label: "Tokens Used (30d)",
+            value: data.wallet.totalTokens30d.toLocaleString(),
+            hint: `${data.wallet.totalRequests30d.toLocaleString()} AI call${data.wallet.totalRequests30d === 1 ? "" : "s"}`,
           },
           {
             label: "Monthly Allowance",

@@ -619,6 +619,8 @@ export async function getUsageDashboardData(userId: string) {
   }
 
   const available = computeAvailableCredits(wallet.balanceCredits, wallet.reservedCredits);
+  const totalTokens30d = usageRows.reduce((acc, r) => acc + r.inputTokens + r.outputTokens + r.embeddingTokens, 0);
+  const totalRequests30d = usageRows.length;
   return {
     wallet: {
       id: wallet.id,
@@ -630,6 +632,8 @@ export async function getUsageDashboardData(userId: string) {
       monthlyAllowance: plan.monthlyCreditAllowance,
       lifetimeGrantedCredits: wallet.lifetimeGrantedCredits,
       lifetimeConsumedCredits: wallet.lifetimeConsumedCredits,
+      totalTokens30d,
+      totalRequests30d,
       byokAllowed: plan.byokAllowed,
       byokEnabled: wallet.byokEnabled,
       resetDate: period?.periodEnd?.toISOString() ?? null,
