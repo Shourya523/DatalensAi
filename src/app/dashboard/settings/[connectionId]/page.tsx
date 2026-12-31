@@ -17,6 +17,7 @@ import {
   Mail,
   Monitor,
   Moon,
+  Network,
   Save,
   ShieldCheck,
   Sparkles,
@@ -244,7 +245,7 @@ export default function ConnectionSettingsPage({
 
   return (
     <DashboardLayout>
-      <div className="max-w-4xl space-y-6">
+      <div data-tour="settings-workspace" className="max-w-4xl space-y-6">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -559,6 +560,14 @@ export default function ConnectionSettingsPage({
 
               {!data.isDemo && (
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-border/50">
+                  <Link
+                    href={`/dashboard/knowledge-graph/${encodeURIComponent(data.id)}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-400 transition-colors"
+                  >
+                    <Network className="w-3.5 h-3.5" />
+                    Knowledge Graph
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
                   <Link
                     href={`/connect/review/${encodeURIComponent(data.id)}`}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-secondary/50 hover:bg-secondary px-3 py-1.5 text-xs font-medium transition-colors"

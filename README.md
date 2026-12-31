@@ -34,9 +34,9 @@ flowchart LR
     subgraph Experience["4. Unified Workspace"]
         D1["BI Dashboard Studio\n(20 Widgets + Templates + Drill-Down)"]
         D2["Unified SQL Studio\n(Visual FK Canvas + SQL + AI + Charts)"]
-        D3["Streaming RAG Chat\n(Inline Read-Only SQL)"]
-        D4["Quality, EXPLAIN,\nChanges & Impact"]
-        D5["Evals, Team RBAC,\nSettings & MCP (16 Tools)"]
+        D3["Knowledge Graph Explorer\n(Graph · Schema · Relations + Focus Mode)"]
+        D4["Streaming RAG Chat\n(Inline Read-Only SQL)"]
+        D5["Quality, EXPLAIN, Changes,\nGuided Tours & MCP (16 Tools)"]
     end
 
     Sources --> B1 --> B2
@@ -293,6 +293,12 @@ Latest verified results:
 ## Changelog / Release Updates
 
 Full version history is also maintained in [CHANGELOG.md](CHANGELOG.md).
+
+### `v2.5.0` — Interactive Knowledge Graph Explorer, Studio Engine & Guided Onboarding Tours
+- **Human-Centered Knowledge Graph Explorer (`/dashboard/knowledge-graph/[connectionId]`)**: redesigned search-first workspace inspired by Neo4j Bloom, Kumu, Linkurious, and Obsidian — calm full-screen canvas with comfortable default framing, `Ctrl+K` ranked search with executable schema prompts, **Focus Mode (`1 hop` / `2 hops`)**, shortest-path discovery, and three synchronized views (**Graph**, **Schema**, **Relations**).
+- **Contextual Editing, Versioning & Global Publishing**: hidden-by-default right inspector (`Overview | Properties | AI | Actions` with duplicate, merge, split, hide, and impact-warned remove), plain-English relationship controls, **5 layouts** (`force`, `hierarchical`, `radial`, `circular`, `grid`), separated **Draft vs Published** snapshots, validation health score, diff compare, rollback, saved views, and optional zero-row-safe **Ask about this graph** drawer — zero DB migrations.
+- **Interactive Onboarding & Guided Product Tour System**: 11 page-specific tutorials with SVG spotlight cutouts, viewport-safe positioning, keyboard navigation, one-time Welcome modal, module-grouped **Help & Learning Center** (sidebar **Learn** button), reusable `?` **ContextualHelp** popovers, and durable per-user/per-page progress stored in `audit_logs` synced with `localStorage`.
+- **Verification**: **`22/22`** Knowledge Graph & Onboarding unit tests passing (`TEST_EXIT=0`), `TSC_EXIT=0`, **`21/21`** static pages built cleanly.
 
 ### `v2.4.0` — Multi-Page BI Studio, 20 Widget Types, Drill-Down, Pivot Matrix, Custom Groups & Editorial Landing
 - **Expanded BI Dashboard Studio to 20 Widget Types**: added `hbar`, `stacked_bar`, `stacked_area`, `donut` (centered total), `funnel`, `gauge`, `treemap` (`<CustomTreemapCell />`), `heatmap`, `waterfall`, `matrix` (`PivotMatrixWidget` with subtotals, grand total, color scale & data bars), upgraded `table` (search, sort, col visibility, pagination, CSV export, data bars), and `text` callout blocks — persisted in `ai_dashboards.spec` JSONB with zero DB migrations.

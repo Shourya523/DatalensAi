@@ -641,7 +641,7 @@ export default function LineageDynamicPage({ params }: { params: Promise<{ conne
 
   return (
     <DashboardLayout>
-      <div className="h-[calc(100vh-8rem)] flex flex-col">
+      <div data-tour="lineage-workspace" className="h-[calc(100vh-8rem)] flex flex-col">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
           <div>
             <div className="flex items-center gap-2">

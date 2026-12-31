@@ -915,7 +915,7 @@ function VisualStudioInner({ connectionId }: { connectionId: string }) {
   return (
     <div className="flex flex-col gap-3">
       {/* Compact Full-Width Header with Click-to-Open Navigation Button */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div data-tour="vs-toolbar" className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/dashboard"
@@ -1043,6 +1043,7 @@ function VisualStudioInner({ connectionId }: { connectionId: string }) {
 
       {/* High-Visibility AI Diagram Command Bar */}
       <form
+        data-tour="vs-ai-bar"
         onSubmit={(e) => {
           e.preventDefault();
           handleAiBuild();

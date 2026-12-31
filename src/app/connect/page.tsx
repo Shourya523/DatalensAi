@@ -71,6 +71,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
+import { useOnboarding } from "@/src/components/onboarding/OnboardingProvider";
 import {
   buildDatabaseUri,
   buildRedactedPreview,
@@ -99,6 +100,7 @@ function detectEnvironmentClient(uriOrHost: string): "local" | "cloud" | null {
 export default function ConnectPage() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
+  const { openLearningCenter } = useOnboarding();
 
   const [connectActionMode, setConnectActionMode] = useState<"create" | "join">("create");
   const [joinSecretInput, setJoinSecretInput] = useState("");
@@ -937,8 +939,19 @@ export default function ConnectPage() {
   return (
     <div className="max-w-4xl mx-auto py-12 px-6">
       <div className="text-center mb-8">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold mb-4">
-          <ShieldCheck className="w-3.5 h-3.5" /> Hybrid Local &amp; Cloud · Zero-Row Privacy
+        <div className="flex items-center justify-center gap-2 mb-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5" /> Hybrid Local &amp; Cloud · Zero-Row Privacy
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={openLearningCenter}
+            className="h-7 rounded-full text-xs px-3 gap-1"
+          >
+            Guide
+          </Button>
         </div>
         <h1 className="text-3xl font-bold tracking-tight mb-2">
           {connectActionMode === "join"
@@ -952,7 +965,7 @@ export default function ConnectPage() {
         </p>
 
         {/* Create New vs Join Existing Connection Mode Switch */}
-        <div className="inline-flex p-1 mt-5 rounded-xl bg-muted/70 border border-border gap-1">
+        <div data-tour="connect-mode-toggle" className="inline-flex p-1 mt-5 rounded-xl bg-muted/70 border border-border gap-1">
           <button
             type="button"
             onClick={() => {
@@ -1069,7 +1082,7 @@ export default function ConnectPage() {
       ) : (
         <>
       {/* Data Source Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div data-tour="connect-providers" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {databases.map((db) => {
           const Icon = db.icon;
           const isSelected = inputMode !== "spreadsheet" && selectedDB === db.id;
@@ -1118,7 +1131,7 @@ export default function ConnectPage() {
 
       <div className="max-w-2xl mx-auto space-y-5">
         {/* Connection Name + Environment Badge */}
-        <div className="space-y-2">
+        <div data-tour="connect-name" className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 text-sm font-medium">
               {inputMode === "spreadsheet" ? (

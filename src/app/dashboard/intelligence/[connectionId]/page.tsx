@@ -20,6 +20,7 @@ import {
   Edit3,
   Layers,
   Loader2,
+  Network,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -145,7 +146,7 @@ export default function SemanticIntelligencePage({
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
+      <div data-tour="intelligence-workspace" className="space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
@@ -176,6 +177,12 @@ export default function SemanticIntelligencePage({
                 Refresh
               </Button>
             </ActionTooltip>
+            <Link href={`/dashboard/knowledge-graph/${encodeURIComponent(decodedId)}`}>
+              <Button size="sm" variant="outline" className="h-9 gap-1.5 rounded-lg border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/10">
+                <Network className="w-3.5 h-3.5" />
+                Knowledge Graph
+              </Button>
+            </Link>
             <Link href={`/dashboard/glossary/${encodeURIComponent(decodedId)}`}>
               <Button size="sm" variant="secondary" className="h-9 gap-1.5 rounded-lg">
                 <BookOpen className="w-3.5 h-3.5" />

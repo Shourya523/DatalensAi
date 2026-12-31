@@ -50,7 +50,7 @@ const ChatPage = ({ params }: { params: Promise<{ connectionId: string }> }) => 
     <DashboardLayout>
       <div className="flex flex-col lg:flex-row gap-4 min-h-[calc(100vh-8rem)]">
         {/* Left: Metadata-Only Schema Inspector */}
-        <div className={`transition-all duration-300 shrink-0 ${panelOpen ? "lg:w-72" : "lg:w-10"}`}>
+        <div data-tour="chat-schema-panel" className={`transition-all duration-300 shrink-0 ${panelOpen ? "lg:w-72" : "lg:w-10"}`}>
           <div className="flex flex-col h-full">
             <div className="flex items-center justify-between mb-3">
               <button
@@ -147,7 +147,7 @@ const ChatPage = ({ params }: { params: Promise<{ connectionId: string }> }) => 
         </div>
 
         {/* Right: Streaming Zero-Row Privacy Chatting Agent */}
-        <div className="flex-1 min-w-0">
+        <div data-tour="chat-workspace" className="flex-1 min-w-0">
           <ChatTab
             connectionId={connectionId}
             availableTables={schema?.tables.map((t) => `${t.schema}.${t.name}`)}

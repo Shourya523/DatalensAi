@@ -25,6 +25,7 @@ import {
   GitCommitHorizontal,
   Layers,
   Loader2,
+  Network,
   Pencil,
   Plug,
   Sigma,
@@ -32,6 +33,7 @@ import {
   Settings,
   Workflow,
   Sparkles,
+  HelpCircle,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { useState, useEffect, createContext, useContext } from "react";
@@ -50,6 +52,7 @@ import { ActionTooltip } from "@/src/components/ui/info-tip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/src/components/ui/popover";
 import { SourceSwitcher } from "./SourceSwitcher";
 import { clearClientCacheScope, getClientCache, setClientCache } from "@/src/lib/cache/client-cache";
+import { useOnboarding } from "@/src/components/onboarding/OnboardingProvider";
 import { cn } from "@/src/lib/utils";
 
 function NavLinkPendingHint({ compact }: { compact?: boolean }) {
@@ -79,6 +82,7 @@ const SCOPED_ROUTE_PREFIXES = [
   "/dashboard/studio/",
   "/dashboard/visual-studio/",
   "/dashboard/chat/",
+  "/dashboard/knowledge-graph/",
   "/dashboard/intelligence/",
   "/dashboard/glossary/",
   "/dashboard/changes/",
@@ -168,13 +172,16 @@ const DashboardLayoutShell = ({
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = authClient.useSession();
+  const { openLearningCenter, completedCount, totalCount } = useOnboarding();
 
   const isDocumentPortal =
     persistentRoot && /^\/dashboard\/tables\/[^/]+\/document(?:\/|$)/.test(pathname);
   const isVisualStudioCanvas =
     persistentRoot && /^\/dashboard\/visual-studio\/[^/]+/.test(pathname);
-  const drawerOnly = propDrawerOnly || isVisualStudioCanvas;
-  const fullWidth = propFullWidth || isVisualStudioCanvas;
+  const isKnowledgeGraphCanvas =
+    persistentRoot && /^\/dashboard\/knowledge-graph\/[^/]+/.test(pathname);
+  const drawerOnly = propDrawerOnly || isVisualStudioCanvas || isKnowledgeGraphCanvas;
+  const fullWidth = propFullWidth || isVisualStudioCanvas || isKnowledgeGraphCanvas;
 
   // Hydrate persisted sidebar collapsed state once on mount
   useEffect(() => {
@@ -383,6 +390,14 @@ const DashboardLayoutShell = ({
     {
       label: "Intelligence",
       items: [
+        {
+          featureKey: "intelligence",
+          label: "Knowledge Graph",
+          desc: "Schema map, definitions & relations",
+          icon: Network,
+          path: `/dashboard/knowledge-graph/${encodeURIComponent(lastConnId)}`,
+          base: "/dashboard/knowledge-graph",
+        },
         {
           featureKey: "intelligence",
           label: "Semantics",
@@ -636,7 +651,7 @@ const DashboardLayoutShell = ({
 
         {/* Compact Database Switcher */}
         {showLabels ? (
-          <div className="px-2.5 pb-2.5 shrink-0">
+          <div className="px-2.5 pb-2.5 shrink-0" data-tour="source-switcher">
             <SourceSwitcher
               variant="sidebar"
               activeId={lastConnId}
@@ -658,6 +673,7 @@ const DashboardLayoutShell = ({
 
         {/* Navigation */}
         <nav
+          data-tour="sidebar-nav"
           className={cn(
             "flex-1 py-1 overflow-y-auto overflow-x-hidden no-scrollbar",
             showLabels ? "px-2 space-y-3" : "px-1.5 space-y-1.5"
@@ -949,10 +965,36 @@ const DashboardLayoutShell = ({
         <div className="px-2 py-2 border-t border-border/50 space-y-1.5 shrink-0">
           <ActionTooltip
             side="right"
+            label="Replay current page tutorial & browse guides"
+          >
+            <button
+              type="button"
+              data-tour="help-learn-btn"
+              onClick={openLearningCenter}
+              className={cn(
+                "flex items-center gap-2 rounded-lg text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors",
+                showLabels ? "px-2.5 h-8 w-full justify-between" : "justify-center w-9 h-8 mx-auto"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <HelpCircle className="w-[15px] h-[15px] shrink-0 text-primary" />
+                {showLabels && <span>Learn</span>}
+              </span>
+              {showLabels && (
+                <span className="text-[10px] tabular-nums text-muted-foreground/80">
+                  {completedCount}/{totalCount}
+                </span>
+              )}
+            </button>
+          </ActionTooltip>
+
+          <ActionTooltip
+            side="right"
             label="Connect a local or cloud SQL database"
           >
             <Link
               href="/connect"
+              data-tour="nav-connect-db"
               className={cn(
                 "flex items-center gap-2 rounded-lg text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors",
                 showLabels ? "px-2.5 h-8 w-full" : "justify-center w-9 h-8 mx-auto"
@@ -1028,9 +1070,11 @@ const DashboardLayoutShell = ({
           <div
             className={cn(
               "mx-auto w-full",
-              fullWidth
-                ? "px-3.5 py-3 sm:px-5 sm:py-3.5"
-                : "max-w-[1680px] p-4 sm:p-6 lg:px-7 lg:py-6"
+              isKnowledgeGraphCanvas
+                ? "p-0 m-0 max-w-none"
+                : fullWidth
+                  ? "px-3.5 py-3 sm:px-5 sm:py-3.5"
+                  : "max-w-[1680px] p-4 sm:p-6 lg:px-7 lg:py-6"
             )}
           >
             {activeConnection?.needsReconnect && pathname !== "/dashboard" && !isRouteBlocked && (

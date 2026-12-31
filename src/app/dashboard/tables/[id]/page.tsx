@@ -124,7 +124,7 @@ const DashboardTables = ({ params }: { params: Promise<{ id: string }> }) => {
 
   return (
     <DashboardLayout>
-      <div className="mb-8 flex flex-col gap-4">
+      <div data-tour="tables-workspace" className="mb-8 flex flex-col gap-4">
         <Link
           href="/dashboard"
           className="flex items-center text-xs text-muted-foreground hover:text-primary transition-colors w-fit"

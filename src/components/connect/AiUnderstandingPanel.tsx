@@ -18,7 +18,9 @@ import {
   HelpCircle,
   History,
   Layers,
+  List,
   Loader2,
+  Network,
   Plus,
   RotateCcw,
   Save,
@@ -37,6 +39,7 @@ import {
   OnboardingProgressCard,
   type OnboardingProgressState,
 } from "./OnboardingProgressCard";
+import { UnderstandingGraphCanvas } from "@/src/components/knowledge-graph/UnderstandingGraphCanvas";
 import {
   countUnderstandingReviewStats,
   explainColumnConfidence,
@@ -79,6 +82,7 @@ export function AiUnderstandingPanel({
   const [draft, setDraft] = useState<DatabaseUnderstanding>(session.userDraft);
   const [revisions, setRevisions] = useState<UnderstandingRevision[]>(session.revisions ?? []);
   const [activeSection, setActiveSection] = useState<UnderstandingSectionKey>("overview");
+  const [viewMode, setViewMode] = useState<"sections" | "graph">("sections");
   const [tableSearch, setTableSearch] = useState("");
   const [tableFilter, setTableFilter] = useState<"all" | "low" | "unverified">("all");
   const [expandedTable, setExpandedTable] = useState<string | null>(
@@ -415,7 +419,59 @@ export function AiUnderstandingPanel({
           )}
         </div>
 
-      {/* Horizontal Step Pills (identical layout to Stage 2 / Step 3) */}
+      {/* View Mode Switcher + Horizontal Step Pills (identical layout to Stage 2 / Step 3) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-xl border border-border/70 dark:border-white/[0.09] bg-card/60 dark:bg-zinc-900/60 p-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setViewMode("sections")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+              viewMode === "sections"
+                ? "bg-foreground text-background shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <List className="w-3.5 h-3.5" />
+            Sections
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("graph")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+              viewMode === "graph"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Network className="w-3.5 h-3.5" />
+            Knowledge Graph
+          </button>
+        </div>
+
+      </div>
+
+      {viewMode === "graph" ? (
+        <div className="fixed inset-0 z-50 bg-background">
+          <UnderstandingGraphCanvas
+            mode="onboarding"
+            connectionId={session.connectionId}
+            connectionName={session.connectionName}
+            draft={draft}
+            aiDraft={session.aiDraft}
+            revisions={revisions}
+            onChangeDraft={(next, note) => mutate(() => next, "knowledge_graph", note)}
+            onResetToAi={handleResetToAi}
+            onExitGraph={() => setViewMode("sections")}
+            onApproveOnboarding={() => {
+              setViewMode("sections");
+              handleApproveAndGenerate();
+            }}
+          />
+        </div>
+      ) : (
+      <>
       <div className="flex flex-wrap gap-1.5">
         {SECTIONS.map((sec) => {
           const isActive = activeSection === sec.key;
@@ -1417,6 +1473,8 @@ export function AiUnderstandingPanel({
           </div>
         </aside>
       </div>
+      </>
+      )}
 
       {/* Generation Summary After Approval */}
       {genSteps && (

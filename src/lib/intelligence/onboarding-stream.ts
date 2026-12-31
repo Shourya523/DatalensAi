@@ -13,6 +13,7 @@ import {
   classifyConnectionEnvironment,
 } from "@/src/lib/security/network";
 import { resolveAuthorizedConnection } from "@/src/lib/security/connections";
+import { invalidateConnectionCache } from "@/src/lib/cache/cache";
 import { detectDialect, scanDatabase } from "@/src/lib/intelligence/scanner";
 import { parseSqlDdlToSnapshot } from "@/src/lib/intelligence/ddl-parser";
 import { persistCanonicalSnapshot } from "@/src/lib/intelligence/persistence";
@@ -746,6 +747,8 @@ export async function runApproveWorkspaceWithProgress(
         detail: `Skipped: ${formatSafeDatabaseError(e)}`,
       });
     }
+
+    await invalidateConnectionCache(resolved.userId, resolved.id, resolved.workspaceId);
 
     steps.push({
       step: "AI Dashboard",

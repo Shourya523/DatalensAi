@@ -134,7 +134,7 @@ export default function QualityDynamicPage({ params }: { params: Promise<{ conne
 
   return (
     <DashboardLayout>
-      <div className="mb-8">
+      <div data-tour="quality-workspace" className="mb-8">
         <div className="flex items-center gap-2 mb-1">
           <h1 className="text-2xl font-bold">Data Quality Audit</h1>
           {rbacRestricted && (

@@ -2,6 +2,39 @@
 
 All notable changes to **DataLens AI** are documented in this file.
 
+## [v2.5.0] — 2026-12-31
+
+### Added
+- **Human-Centered Interactive Knowledge Graph Explorer & Studio** (`/dashboard/knowledge-graph/[connectionId]`):
+  - Redesigned full-screen, search-first graph explorer inspired by Neo4j Bloom, Kumu, Linkurious, and Obsidian — neutral theme-matched surfaces (`bg-background`, `bg-card`, `bg-sidebar`, `border-border`) with restrained emerald active/verified accents, supporting both dark and light modes.
+  - **Progressive Exploration & Focus Mode** (`src/lib/intelligence/kg-explorer-core.ts`): opens calmly on tables and structural relationships (optional `Show metrics, rules & terms` toggle), comfortable default zoom (`padding: 0.34`, `maxZoom: 0.82`), depth-bounded local focus (`1 hop` / `2 hops` / `Exit focus`), and BFS shortest-path highlighting.
+  - **Search-First Toolbar (`Ctrl+K`)**: ranked search across tables, columns, relationships, metrics, rules, and glossary terms, plus dynamic executable schema prompts grounded strictly in connected tables.
+  - **Three Synchronized Views** (`src/components/knowledge-graph/ExplorerListViews.tsx`): switch seamlessly between **Graph**, **Schema** (expandable columns, PK/FK badges, descriptions), and **Relations** (filterable origins, plain-English meanings, cardinality, verify toggle).
+  - **Contextual Editing & Global Publishing** (`StudioInspector.tsx`, `StudioPublishDialog.tsx`, `src/actions/knowledgeGraph.ts`): right inspector stays hidden until selection, supports 4 table tabs (`Overview | Properties | AI | Actions` incl. custom properties, duplicate, merge, split, hide, find refs, delete with impact warning) and relationship controls (display label, flip direction, cardinality `1:1|1:N|N:1|N:M`, importance, bidirectional, enable/disable for AI reasoning, evidence), separated **Draft vs Published** snapshots, validation health score, immutable version history, diff compare, and rollback — all with **zero DB migrations**.
+  - **Optional Contextual Assistant** (`ExplorerAskDrawer.tsx`): slide-over drawer aware of the active selection, returning grounded, zero-row-safe `Accept / Dismiss` change proposals (`assertNoRowLevelData()`).
+  - **5 Deterministic Layout Algorithms** (`kg-studio-engine.ts`): `force` (synchronous `d3-force`), `hierarchical`, `radial`, `circular`, and `grid`, plus saved views (`Visual only`) and JSON export.
+- **Interactive Onboarding & Guided Product Tour System** (`src/lib/onboarding/*`, `src/components/onboarding/*`, `src/actions/onboardingTours.ts`):
+  - **11 Page-Specific Tutorials** using stable `data-tour` selectors: `welcome-platform`, `dashboard`, `data-sources` (`/connect`), `knowledge-graph`, `ai-schema-chat`, `visual-sql-studio`, `data-dictionary`, `semantic-intelligence`, `data-quality`, `lineage`, and `settings`.
+  - **SVG Spotlight & Smart Positioning** (`GuidedTourOverlay.tsx`, `positioning.ts`): smooth focus cutout, auto-scroll into view, async target retry, missing-element graceful fallback, non-clipping viewport edge clamping, keyboard shortcuts (`Escape`, `ArrowLeft`, `ArrowRight`), and `Don't show page tutorials automatically` preference.
+  - **Welcome Dialog, Help & Learning Center & Contextual Help**: one-time Welcome modal on `/dashboard` (`Start Guided Tour` / `Explore on My Own`), persistent **Learn** button in sidebar (`x/11` completion progress) with `All | Recommended | Uncompleted | Completed` filters and non-destructive Replay, plus reusable `ContextualHelp` (`?`) popovers.
+  - **Zero-Migration Durable Persistence**: stores independent per-user, per-page progress inside `audit_logs` (`userId`-scoped, `connectionId IS NULL`), synced across tabs via `localStorage` and server reconciliation.
+- **Tests Added**:
+  - `src/lib/intelligence/__tests__/knowledge-graph.test.ts` (5 tests)
+  - `src/lib/intelligence/__tests__/kg-studio.test.ts` (5 tests)
+  - `src/lib/intelligence/__tests__/kg-explorer.test.ts` (5 tests)
+  - `src/lib/onboarding/__tests__/onboarding.test.ts` (7 tests)
+
+### Included From Pending `main-a` Commits
+- Interactive Starter/Pro/Enterprise pricing section with blurred slot-reel price animation (`19990e3`).
+- Table-level RBAC enforcement across Chat, RAG, SQL Studio, BI Studio, Tables, Docs, Intelligence, Glossary, Metrics, Data Quality, Performance, Changes, Impact, and SQL execution + nav loading bars (`b7d5221`, `2e4e313`, `88b3f40`).
+
+### Verification
+- `22/22` unit tests passing across `5` suites (Knowledge Graph Explorer, Studio, Core, and Onboarding)
+- `npx tsc --noEmit` → `TSC_EXIT=0`
+- `npm run build` → **`21/21`** static pages generated cleanly
+
+---
+
 ## [v2.4.0] — 2026-12-30
 
 ### Added

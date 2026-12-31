@@ -5,6 +5,7 @@ import { Toaster } from "@/src/components/ui/sonner";
 import { ThemeProvider } from "@/src/components/theme-provider";
 import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { NavigationProgress } from "@/src/components/ui/navigation-progress";
+import { OnboardingProvider } from "@/src/components/onboarding/OnboardingProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -22,12 +23,14 @@ export default function RootLayout({
       <body className="antialiased">
         <ThemeProvider>
           <TooltipProvider delayDuration={200} skipDelayDuration={100}>
-            <Suspense fallback={null}>
-              <NavigationProgress />
-            </Suspense>
-            {children}
-            <Toaster />
-            <Analytics />
+            <OnboardingProvider>
+              <Suspense fallback={null}>
+                <NavigationProgress />
+              </Suspense>
+              {children}
+              <Toaster />
+              <Analytics />
+            </OnboardingProvider>
           </TooltipProvider>
         </ThemeProvider>
       </body>

@@ -249,7 +249,7 @@ export default function DashboardOverview() {
 
           {/* Segmented Control */}
           {(activeConnection?.isOwner ?? true) && (
-            <div className="inline-flex items-center rounded-full border border-border/70 bg-card/60 p-0.5">
+            <div data-tour="dashboard-mode-toggle" className="inline-flex items-center rounded-full border border-border/70 bg-card/60 p-0.5">
               <ActionTooltip label="AI-built interactive charts, filters, and prompt builder for the active database">
                 <button
                   type="button"
@@ -293,6 +293,7 @@ export default function DashboardOverview() {
             >
               <Link
                 href={`/dashboard/custom?connectionId=${encodeURIComponent(lastConnId || DEMO_ID)}`}
+                data-tour="dashboard-custom-btn"
                 className="shrink-0"
               >
                 <Button
@@ -318,7 +319,7 @@ export default function DashboardOverview() {
 
           {(activeConnection?.isOwner ?? true) && (
             <ActionTooltip label="Attach a new local or cloud SQL database">
-              <Link href="/connect" className="shrink-0">
+              <Link href="/connect" data-tour="dashboard-connect-btn" className="shrink-0">
                 <Button size="sm" className="gap-1.5 rounded-full h-8 px-3.5 text-xs whitespace-nowrap">
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   Connect
@@ -348,10 +349,12 @@ export default function DashboardOverview() {
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
           </div>
         ) : activeConnection?.needsReconnect ? null : (
-          <AiDashboardWorkspace
-            connectionId={lastConnId}
-            connectionName={activeConnection?.name}
-          />
+          <div data-tour="dashboard-main">
+            <AiDashboardWorkspace
+              connectionId={lastConnId}
+              connectionName={activeConnection?.name}
+            />
+          </div>
         )
       ) : (
         <>
