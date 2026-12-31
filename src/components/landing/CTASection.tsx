@@ -9,89 +9,18 @@ import {
   useMotionTemplate,
   useMotionValue,
 } from "framer-motion";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, ChevronRight } from "lucide-react";
 import { cn } from "@/src/lib/utils";
+import {
+  SHOWCASE_PLANS,
+  type BillingInterval,
+  type PaidPlanId,
+} from "@/src/lib/credits/plans-catalog";
 
-type BillingCycle = "monthly" | "yearly";
-type PlanId = "starter" | "pro" | "business" | "enterprise";
+type BillingCycle = BillingInterval;
+type PlanId = PaidPlanId;
 
-interface PlanSpec {
-  id: PlanId;
-  name: string;
-  description: string;
-  monthlyPrice: number;
-  yearlyPrice: number;
-  creditsLabel: string;
-  features: string[];
-  href: string;
-}
-
-const PLANS: PlanSpec[] = [
-  {
-    id: "starter",
-    name: "Starter",
-    description: "For solo builders exploring local, cloud, or uploaded schemas.",
-    monthlyPrice: 15,
-    yearlyPrice: 12,
-    creditsLabel: "8,000 AI credits / mo",
-    features: [
-      "Up to 3 database connections",
-      "Schema dictionary, lineage & explorer",
-      "~1,300 NL-to-SQL runs or ~320 dashboards",
-      "Zero-row privacy chat assistant",
-      "Free navigation & basic SQL execution",
-    ],
-    href: "/connect",
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    description: "Best for analysts shipping dashboards, SQL Studio, and graphs weekly.",
-    monthlyPrice: 39,
-    yearlyPrice: 31,
-    creditsLabel: "28,000 AI credits / mo",
-    features: [
-      "Everything in Starter (up to 10 DBs)",
-      "60-day credit rollover & BYOK keys",
-      "~4,600 NL-to-SQL runs or ~1,100 dashboards",
-      "Knowledge Graph publishing & versions",
-      "Multi-page BI Studio, EXPLAIN & priority support",
-    ],
-    href: "/connect",
-  },
-  {
-    id: "business",
-    name: "Business",
-    description: "For data teams governing dashboards across departments.",
-    monthlyPrice: 119,
-    yearlyPrice: 95,
-    creditsLabel: "100,000 AI credits / mo",
-    features: [
-      "Everything in Pro (up to 30 DBs)",
-      "Department & table-level RBAC",
-      "90-day credit rollover & shared budgets",
-      "Full audit logs & custom dashboard groups",
-      "BYOK routing across OpenAI, Claude & Gemini",
-    ],
-    href: "/connect",
-  },
-  {
-    id: "enterprise",
-    name: "Enterprise",
-    description: "Dedicated scale, governance, SLAs, and custom model routing.",
-    monthlyPrice: 349,
-    yearlyPrice: 279,
-    creditsLabel: "350,000 AI credits / mo",
-    features: [
-      "Up to 500 database connections",
-      "365-day rollover & custom top-up rates",
-      "LiteLLM private proxy & BYOK vaults",
-      "Dedicated onboarding & SLA support",
-      "Centralized invoicing & security reviews",
-    ],
-    href: "/connect",
-  },
-];
+const PLANS = SHOWCASE_PLANS;
 
 const SLOT_DIGITS = Array.from({ length: 30 }, (_, i) => i % 10);
 
@@ -311,9 +240,9 @@ export default function CTASection() {
 
                   {/* Feature List with Filled Check Circles */}
                   <ul className="mt-6 space-y-3">
-                    {plan.features.map((feat) => (
+                    {plan.features.slice(0, 5).map((feat) => (
                       <li
-                        key={feat}
+                        key={feat.text}
                         className="flex items-start gap-2.5 text-xs sm:text-[13px] text-foreground/85"
                       >
                         <span
@@ -326,26 +255,26 @@ export default function CTASection() {
                         >
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
-                        <span>{feat}</span>
+                        <span>{feat.text}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                {/* Pill CTA Button */}
+                {/* Pill CTA Button matching Get Starter >, Get Pro >, Get Business >, Contact Sales > */}
                 <div className="mt-8 pt-2">
                   <Link
-                    href={plan.href}
+                    href={`/plans?plan=${plan.id}&billing=${billing}`}
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
-                      "inline-flex w-full h-11 items-center justify-center gap-2 rounded-full text-xs sm:text-sm font-medium transition-all duration-200",
+                      "inline-flex w-full h-11 items-center justify-center gap-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 shadow-sm",
                       isSelected
-                        ? "bg-foreground text-background hover:opacity-90 shadow-sm"
-                        : "border border-border bg-background text-foreground hover:border-foreground/50 hover:bg-muted/50"
+                        ? "bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100"
+                        : "bg-zinc-100 text-zinc-900 border border-border/70 hover:bg-zinc-200 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
                     )}
                   >
-                    <span>Get Started</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+                    <span>{plan.landingCtaLabel}</span>
+                    <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </Link>
                 </div>
               </motion.div>

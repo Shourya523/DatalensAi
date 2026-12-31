@@ -20,10 +20,13 @@ import type { AiOperationType, AiProvider } from "@/src/lib/gateway/types";
 import {
   DEFAULT_CREDIT_PLANS,
   DEFAULT_PRICING_RULES,
+  getPlanDefinition,
   getPricingRule,
   isCreditChargedOperation,
 } from "@/src/lib/credits/core";
-import { getUsageDashboardData, grantOrAdjustCredits } from "@/src/lib/credits/service";
+import { getOrCreateCreditWallet, getUsageDashboardData, grantOrAdjustCredits } from "@/src/lib/credits/service";
+import { creditTransactions } from "@/src/db/schema";
+import { revalidatePath } from "next/cache";
 import { formatSafeDatabaseError } from "@/src/lib/intelligence/privacy-guard";
 import { z } from "zod";
 
@@ -66,6 +69,137 @@ export async function listPlansAction() {
     };
   } catch {
     return { success: true, plans: DEFAULT_CREDIT_PLANS };
+  }
+}
+
+export async function getCurrentPlanBillingStateAction(): Promise<{
+  authenticated: boolean;
+  currentPlanId: string | null;
+  currentPlanName: string | null;
+  hasPaidPlan: boolean;
+  availableCredits: number;
+  userName: string | null;
+  userEmail: string | null;
+}> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    const userId = session?.user?.id;
+    if (!userId) {
+      return {
+        authenticated: false,
+        currentPlanId: null,
+        currentPlanName: null,
+        hasPaidPlan: false,
+        availableCredits: 0,
+        userName: null,
+        userEmail: null,
+      };
+    }
+
+    const wallet = await getOrCreateCreditWallet(userId);
+    const planDef = getPlanDefinition(wallet.planId);
+    return {
+      authenticated: true,
+      currentPlanId: planDef.id,
+      currentPlanName: planDef.name,
+      hasPaidPlan: planDef.id !== "free",
+      availableCredits: Math.max(0, wallet.balanceCredits - wallet.reservedCredits),
+      userName: session.user.name ?? null,
+      userEmail: session.user.email ?? null,
+    };
+  } catch {
+    return {
+      authenticated: false,
+      currentPlanId: null,
+      currentPlanName: null,
+      hasPaidPlan: false,
+      availableCredits: 0,
+      userName: null,
+      userEmail: null,
+    };
+  }
+}
+
+const CheckoutPlanSchema = z.object({
+  planId: z.enum(["starter", "pro", "business", "enterprise"]),
+  billingCycle: z.enum(["monthly", "yearly"]),
+  paymentMethodLabel: z.string().trim().min(2).max(120),
+});
+
+export async function switchUserPlanCheckoutAction(input: {
+  planId: "starter" | "pro" | "business" | "enterprise";
+  billingCycle: "monthly" | "yearly";
+  paymentMethodLabel: string;
+}): Promise<{
+  success: boolean;
+  newPlanId?: string;
+  newPlanName?: string;
+  balanceAfter?: number;
+  error?: string;
+}> {
+  try {
+    const userId = await getCurrentSessionUserId();
+    if (!userId) {
+      return { success: false, error: "Please sign in before confirming a plan change." };
+    }
+
+    const parsed = CheckoutPlanSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: "Invalid plan or payment details." };
+    }
+
+    const targetPlan = getPlanDefinition(parsed.data.planId);
+    const wallet = await getOrCreateCreditWallet(userId);
+    const previousPlan = getPlanDefinition(wallet.planId);
+
+    const nextBalance =
+      targetPlan.monthlyCreditAllowance > wallet.balanceCredits
+        ? targetPlan.monthlyCreditAllowance
+        : wallet.balanceCredits;
+    const creditDelta = nextBalance - wallet.balanceCredits;
+
+    const now = new Date();
+    await db
+      .update(creditWallets)
+      .set({
+        planId: targetPlan.id,
+        balanceCredits: nextBalance,
+        byokEnabled: targetPlan.byokAllowed,
+        lifetimeGrantedCredits:
+          creditDelta > 0
+            ? wallet.lifetimeGrantedCredits + creditDelta
+            : wallet.lifetimeGrantedCredits,
+        version: wallet.version + 1,
+        updatedAt: now,
+      })
+      .where(eq(creditWallets.id, wallet.id));
+
+    await db.insert(creditTransactions).values({
+      id: crypto.randomUUID(),
+      walletId: wallet.id,
+      userId,
+      idempotencyKey: `plan-checkout:${userId}:${targetPlan.id}:${Date.now()}`,
+      type: "grant",
+      amountCredits: creditDelta,
+      balanceAfter: nextBalance,
+      reason: `Plan switched from ${previousPlan.name} to ${targetPlan.name} (${parsed.data.billingCycle}) via ${parsed.data.paymentMethodLabel}`,
+      actorUserId: userId,
+      createdAt: now,
+    });
+
+    revalidatePath("/plans");
+    revalidatePath("/plans/checkout");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard/usage");
+
+    return {
+      success: true,
+      newPlanId: targetPlan.id,
+      newPlanName: targetPlan.name,
+      balanceAfter: nextBalance,
+    };
+  } catch (err) {
+    return { success: false, error: formatSafeDatabaseError(err) };
   }
 }
 

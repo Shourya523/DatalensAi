@@ -746,3 +746,33 @@ export const benchmarkResults = pgTable("benchmark_results", {
 }, (t) => [
   index("idx_benchmark_results_run").on(t.runId),
 ]);
+
+// =====================================================================
+// Payment Orders (Razorpay Test/Live Checkout + Webhooks + Recovery)
+// =====================================================================
+
+export const paymentOrders = pgTable("payment_orders", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  planId: text("plan_id").notNull(),
+  billingCycle: text("billing_cycle").notNull().default("monthly"),
+  gateway: text("gateway").notNull().default("razorpay"),
+  mode: text("mode").notNull().default("test"), // test | live
+  razorpayOrderId: text("razorpay_order_id").unique(),
+  razorpayPaymentId: text("razorpay_payment_id"),
+  razorpaySignature: text("razorpay_signature"),
+  currency: text("currency").notNull().default("INR"),
+  amountSubunits: integer("amount_subunits").notNull(), // paise for INR
+  usdTotal: real("usd_total").notNull(),
+  status: text("status").notNull().default("created"), // created | attempted | paid | failed | recovered
+  paymentMethod: text("payment_method"),
+  webhookEventId: text("webhook_event_id"),
+  webhookStatus: text("webhook_status").default("pending"), // pending | processed | failed
+  lastError: text("last_error"),
+  fulfilledAt: timestamp("fulfilled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_payment_orders_user").on(t.userId, t.createdAt),
+  index("idx_payment_orders_status").on(t.status),
+]);
